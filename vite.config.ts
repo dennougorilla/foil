@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { defineConfig, transformWithOxc, type Plugin } from 'vite';
 import { offlineFiles } from './src/swFiles.ts';
+import { minifyGlslModule } from './scripts/glslMin.ts';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -99,6 +100,15 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [
+    {
+      name: 'glsl-min',
+      apply: 'build',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('.ts') || !code.includes('/* glsl */')) return null;
+        return { code: minifyGlslModule(code), map: null };
+      },
+    },
     langPreload(),
     serviceWorker(),
     {
