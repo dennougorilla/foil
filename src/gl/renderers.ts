@@ -477,8 +477,10 @@ export class CardRenderer {
     const star = d.star ?? [0, 0, 0];
     gl.uniform3f(p.u.uStar, star[0], star[1], star[2]);
     gl.uniform1f(p.u.uFaceTexels, f?.texels ?? 1);
-    gl.uniform2f(p.u.uCardK, f?.k[0] ?? 1, f?.k[1] ?? 1.4);
-    gl.uniform4fv(p.u.uArt, f?.art ?? [0, 0, 1, 1]);
+    const fk = f?.k ?? [1, 1.4];
+    const fart = f?.art ?? [0, 0, 1, 1];
+    gl.uniform2f(p.u.uCardK, fk[0], fk[1]);
+    gl.uniform4fv(p.u.uArt, fart);
     const uv = d.uv ?? [0, 0, 1, 1];
     gl.uniform4f(p.u.uUvRect, uv[0], uv[1], uv[2], uv[3]);
     gl.uniform1f(p.u.uPlate, d.plate === false ? 0 : 1);
@@ -491,7 +493,7 @@ export class CardRenderer {
     applyTune(gl, p.u, this.tune);
     (layer || d.area === 2 ? this.range2 : this.range).bind(p, 4, d.rangeView ?? 0, time);
     if (layer) this.range.bindAs(p, 10, 'Under');
-    for (const l of cp.layers) l.bind?.(p, d);
+    for (const l of cp.layers) l.bind?.(p, d, time, fk, fart);
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, this.layers);
     gl.uniform1i(p.u.uLayers, 7);

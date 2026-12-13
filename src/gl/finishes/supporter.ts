@@ -1,6 +1,7 @@
 // Supporter pack, for celebrations: Confetti, Snow Globe and Fireworks (the showpiece). See docs/packs.md.
 // Shader indices: Snow Globe 60, Confetti 80, Fireworks 82.
 import { SnowGlobe, SNOWGLOBE_GLSL, SNOWGLOBE_SHADER } from '../snowglobe';
+import { CONFETTI_POP_COUNT, CONFETTI_SHADER, fillConfettiPopper } from '../confettiPop';
 import type { FinishModule } from './types';
 
 const GLSL = /* glsl */ `
@@ -8,6 +9,11 @@ const GLSL = /* glsl */ `
 // Their motion runs on cycles that an exported loop holds a whole number of times, so a GIF or
 // APNG closes on itself. Held still (uTime stays 0, or a PNG) each stops at a festive moment.
 // Both keep the art readable and leave the name on the nameplate as it is.
+uniform vec4 uCfPopBox;
+uniform float uCfPopFade;
+uniform vec4 uCfPopA[24];
+uniform vec4 uCfPopB[24];
+uniform vec4 uCfPopC[24];
 
 // A period near \`want\` seconds that an exported loop holds a whole number of times (live: \`want\`).
 float cePeriod(float want) { return uLoop > 0.0 ? uLoop / max(1.0, floor(uLoop / want + 0.5)) : want; }
@@ -64,33 +70,71 @@ vec3 confetti(vec3 c, vec2 uv, vec2 t, float art) {
   // face usually sits, and none on the nameplate. Shadows first, so they never land on a piece.
   const float G = 6.0;
   vec2 base = floor(q * G - 0.5);
-  for (int pass = 0; pass < 2; pass++) {
-    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
-      vec2 cell = base + vec2(i, j);
-      vec2 cen = (cell + 0.5 + (hash22(cell + 2.7) - 0.5) * 0.3) / G;
-      vec2 cuv = tuneFaceUv(cen / uCardK);
-      float mid = length((cuv - vec2(0.5, 0.42)) * uCardK);
-      float dens = mix(0.22, 0.85, smoothstep(0.2, 0.56, mid)) * step(cuv.y, uArt.w - 0.0286);
-      if (hash12(cell + 5.9) > dens) continue;
-      float h = hash12(cell + 11.3);
-      float shape = hash12(cell + 8.1);
-      float size = shape < 0.72 ? 0.017 + 0.011 * h : 0.016 + 0.004 * h;
+  float shMul = 1.0;
+  vec3 pcCol = vec3(0.0);
+  float pcAlpha = 0.0;
+  vec3 starAdd = vec3(0.0);
+  for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+    vec2 cell = base + vec2(i, j);
+    vec2 cen = (cell + 0.5 + (hash22(cell + 2.7) - 0.5) * 0.3) / G;
+    vec2 dq = q - cen;
+    if (max(abs(dq.x), abs(dq.y)) > 0.105) continue;
+    vec2 cuv = tuneFaceUv(cen / uCardK);
+    float mid = length((cuv - vec2(0.5, 0.42)) * uCardK);
+    float dens = mix(0.22, 0.85, smoothstep(0.2, 0.56, mid)) * step(cuv.y, uArt.w - 0.0286);
+    if (hash12(cell + 5.9) > dens) continue;
+    float h = hash12(cell + 11.3);
+    float shape = hash12(cell + 8.1);
+    float size = shape < 0.72 ? 0.017 + 0.011 * h : 0.016 + 0.004 * h;
+    float maxR = shape < 0.42 ? size * 1.26 : shape < 0.72 ? size * 0.73 : size * 2.7;
+    float starR = size * 3.4;
+    vec2 dqs = dq - vec2(0.004, 0.007);
+    bool nearSh = dot(dqs, dqs) < (maxR + aa * 2.0) * (maxR + aa * 2.0);
+    bool nearPc = dot(dq, dq) < (maxR + aa * 0.5) * (maxR + aa * 0.5);
+    bool nearSt = abs(dq.x) < starR && abs(dq.y) < starR;
+    if (!nearSh && !nearPc && !nearSt) continue;
+    if (nearSh || nearPc) {
       mat2 R = ceRot(h * 18.85);
-      if (pass == 0) {
+      if (nearSh) {
         // Lifted a hair off the card: a soft shadow down and to the right.
-        float ds = cfShape(R * (q - cen - vec2(0.004, 0.007)), shape, size, h);
-        col *= 1.0 - 0.32 * clamp(0.5 - ds / (aa * 4.0), 0.0, 1.0);
-      } else {
+        float ds = cfShape(R * dqs, shape, size, h);
+        shMul *= 1.0 - 0.32 * clamp(0.5 - ds / (aa * 4.0), 0.0, 1.0);
+      }
+      if (nearPc) {
+        vec2 pq = R * dq;
+        float d = cfShape(pq, shape, size, h);
+        float a = clamp(0.5 - d / aa, 0.0, 1.0);
+        if (a > 0.0) {
+          float lit = cfLit(hash22(cell + 9.4) * 2.0 - 1.0, h, t);
+          float sheen = smoothstep(0.55, 1.0, sin(dot(pq, vec2(0.8, 0.6)) / size * 1.6 + dot(t, vec2(2.2, 1.6)) + h * 6.28));
+          pcCol = cfFoil(hash12(cell + 3.3), h, lit) + vec3(1.0, 0.98, 0.92) * sheen * 0.35;
+          pcAlpha = a;
+        }
+      }
+    }
+    if (nearSt) {
+      float st = ceStar(dq, starR);
+      if (st > 0.0) {
         float lit = cfLit(hash22(cell + 9.4) * 2.0 - 1.0, h, t);
-        vec2 pq = R * (q - cen);
-        col = cfLay(col, pq, cfShape(pq, shape, size, h), size, hash12(cell + 3.3), h, lit, t, aa, 1.0);
-        col += vec3(1.0, 0.97, 0.9) * pow(lit, 6.0) * ceStar(q - cen, size * 3.4) * 1.2;
+        starAdd += vec3(1.0, 0.97, 0.9) * pow(lit, 6.0) * st * 1.2;
       }
     }
   }
+  col = mix(col * shMul, pcCol, pcAlpha) + starAdd;
   vec2 ruv = tuneFaceUv(uv);
   // Falling pieces slip behind the nameplate.
   float open = 1.0 - smoothstep(uArt.w - 0.0286, uArt.w - 0.0036, ruv.y);
+  // Now and then a popper goes off from a bottom corner of the picture (the corner alternates live).
+  float Pp = cePeriod(7.2);
+  float xp = (uTime + 0.22) / Pp;
+  float tau = fract(xp) * Pp; // seconds since the pop
+  float side = mod(ceCycle(xp, Pp), 2.0);
+  vec2 corner = vec2(mix(0.1, uCardK.x - 0.1, side), uArt.w * uCardK.y - 0.03);
+  if (art > 0.0 && tau < 1.2) {
+    vec2 dc = q - corner;
+    if (max(abs(dc.x), abs(dc.y)) < 0.14) col += vec3(1.0, 0.88, 0.55) * exp(-tau * 9.0) * ceStar(dc, 0.14) * art;
+  }
+  if (open <= 0.0) return col;
   // Drifting down: two layers of pieces that sway, spin and flip as they fall. Each column falls
   // a whole number of its own rows a cycle and repeats every that many rows, so the loop closes.
   float pf = fract(uTime / cePeriod(4.8) + 0.37);
@@ -106,43 +150,34 @@ vec3 confetti(vec3 c, vec2 uv, vec2 t, float art) {
     float h = hash12(id + 4.4);
     float ph = 6.2831853 * (pf * (1.0 + floor(h * 2.0)) + h);
     vec2 cen = vec2(cx + 0.5 + 0.2 * sin(ph), row + 0.5 + pf * rows);
+    vec2 dq = (gq - cen) / C;
+    if (dot(dq, dq) > 0.0042) continue;
     float flip = cos(ph * 2.0 + h * 3.0);
-    vec2 pq = ceRot(h * 12.0 + ph * (h > 0.5 ? 1.0 : -1.0)) * ((gq - cen) / C);
+    vec2 pq = ceRot(h * 12.0 + ph * (h > 0.5 ? 1.0 : -1.0)) * dq;
     float squash = max(abs(flip), 0.18);
     pq.x /= squash;
     float shape = hash12(id + 8.8);
     float size = (fl < 0.5 ? 0.013 : 0.019) * (0.85 + 0.3 * hash12(id + 1.9));
     float d = cfShape(pq, shape, size, h) * squash;
+    if (d >= 0.5 * aa) continue;
     float lit = mix(cfLit(hash22(id + 2.2) * 2.0 - 1.0, h, t), 0.5 + 0.5 * flip, 0.6);
     col = cfLay(col, pq, d, size, hash12(id + 3.3), h, lit, t, aa, open);
   }
-  // Now and then a popper goes off from a bottom corner of the picture (the corner alternates live).
-  float Pp = cePeriod(7.2);
-  float xp = (uTime + 0.22) / Pp;
-  float tau = fract(xp) * Pp; // seconds since the pop
-  float side = mod(ceCycle(xp, Pp), 2.0);
-  vec2 corner = vec2(mix(0.1, uCardK.x - 0.1, side), uArt.w * uCardK.y - 0.03);
-  vec2 aim = normalize(vec2(side > 0.5 ? -0.65 : 0.65, -1.0));
-  float fade = 1.0 - smoothstep(1.7, 2.25, tau);
-  col += vec3(1.0, 0.88, 0.55) * exp(-tau * 9.0) * ceStar(q - corner, 0.14) * art;
-  if (fade > 0.0) {
+  if (uCfPopFade > 0.0 && q.x >= uCfPopBox.x && q.x <= uCfPopBox.z && q.y >= uCfPopBox.y && q.y <= uCfPopBox.w) {
+    float alphaPop = uCfPopFade * open;
     for (int i = 0; i < 24; i++) {
-      float fi = float(i);
-      vec2 hh = hash22(vec2(fi, 3.0 + side));
-      float h = hash12(vec2(fi, 9.0 + side));
-      vec2 dir = ceRot((hh.x - 0.5) * 1.2) * aim;
-      float settle = max(tau - 0.4, 0.0);
-      vec2 cen = corner + dir * (0.3 + 0.55 * hh.y) * (1.0 - exp(-tau * 6.0))
-               + vec2(0.03 * sin(tau * 5.0 + h * 6.28) * smoothstep(0.3, 0.9, tau), 0.07 * settle * settle);
-      float flip = cos(tau * (5.0 + 5.0 * h) + h * 6.0);
-      float squash = max(abs(flip), 0.18);
-      vec2 pq = ceRot(h * 6.0 + tau * (3.0 + 4.0 * h)) * (q - cen);
-      pq.x /= squash;
-      float shape = hash12(vec2(fi, 4.0 + side));
-      float size = 0.016 + 0.01 * h;
-      float d = cfShape(pq, shape, size, h) * squash;
-      float lit = mix(cfLit(hh * 2.0 - 1.0, h, t), 0.5 + 0.5 * flip, 0.6);
-      col = cfLay(col, pq, d, size, hash12(vec2(fi, 6.0)), h, lit, t, aa, fade * open);
+      vec4 pa = uCfPopA[i];
+      vec2 dq = q - pa.xy;
+      if (dot(dq, dq) > 0.0062) continue;
+      vec4 pb = uCfPopB[i];
+      vec2 pq = vec2(pa.z * dq.x + pa.w * dq.y, -pa.w * dq.x + pa.z * dq.y);
+      pq.x /= pb.x;
+      float d = cfShape(pq, pb.z, pb.y, pb.w) * pb.x;
+      if (d >= 0.5 * aa) continue;
+      vec4 pc = uCfPopC[i];
+      float sheen = smoothstep(0.55, 1.0, sin(dot(pq, vec2(0.8, 0.6)) / pb.y * 1.6 + pc.w));
+      vec3 foil = pc.rgb + vec3(1.0, 0.98, 0.92) * sheen * 0.35;
+      col = mix(col, foil, clamp(0.5 - d / aa, 0.0, 1.0) * alphaPop);
     }
   }
   return col;
@@ -455,15 +490,31 @@ const finishes: FinishModule = {
   glsl: GLSL,
   dispatch: DISPATCH,
   // Snow Globe's flakes are GPU particles drawn over its card; one set per renderer, made on first use.
+  // Confetti's 24 popper pieces are precomputed per draw on the CPU and uploaded as uniforms.
   layers: (gl, live) => {
     let globe: SnowGlobe | null = null;
     let face: HTMLCanvasElement | null = null;
+    const popA = new Float32Array(CONFETTI_POP_COUNT * 4);
+    const popB = new Float32Array(CONFETTI_POP_COUNT * 4);
+    const popC = new Float32Array(CONFETTI_POP_COUNT * 4);
+    const popBox = new Float32Array(4);
     return [
       {
         // The flakes fill the card's art window, which moves with the layout.
         setFace: (f) => {
           face = f;
           globe?.setFace(f);
+        },
+        bind: (p, d, time = 0, k = [1, 1.4], art = [0, 0, 1, 1]) => {
+          if (d.edition !== CONFETTI_SHADER) return;
+          const fade = fillConfettiPopper(time, d.loop ?? 0, k, art, d.tilt, popA, popB, popC, popBox);
+          gl.uniform1f(p.u.uCfPopFade, fade);
+          gl.uniform4fv(p.u.uCfPopBox, popBox);
+          if (fade > 0) {
+            gl.uniform4fv(p.u.uCfPopA, popA);
+            gl.uniform4fv(p.u.uCfPopB, popB);
+            gl.uniform4fv(p.u.uCfPopC, popC);
+          }
         },
         after: (view, d, time) => {
           if (d.edition !== SNOWGLOBE_SHADER) return;
