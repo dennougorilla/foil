@@ -1,4 +1,4 @@
-// Studio pack: Halftone, Warmth, Stained Glass, Flip Lenticular, 3D Lenticular and Shadowbox (the showpiece). See docs/packs.md.
+// Studio pack: Halftone, Warmth, Stained Glass, Flip Lenticular, 3D Lenticular, Embroidery and Shadowbox (the showpiece). See docs/packs.md.
 // Shadowbox's sheets are textures of the card renderer itself (the depth code sets them).
 import { TOUCH_GLSL } from '../../touch/glsl';
 import { HeatLayer } from '../../touch/layer';
@@ -6,6 +6,7 @@ import { SHADOWBOX_GLSL } from '../shadowboxShader';
 import { LENTICULAR3D_GLSL } from '../lenticular3d';
 import { STAINED_GLASS_GLSL } from '../stainedGlass';
 import { LENTICULAR_FLIP_GLSL } from '../lenticularFlip';
+import { EMBROIDERY_GLSL } from '../embroidery';
 import type { FinishModule } from './types';
 
 const finishes: FinishModule = {
@@ -40,6 +41,7 @@ ${SHADOWBOX_GLSL}
 ${LENTICULAR3D_GLSL}
 ${STAINED_GLASS_GLSL}
 ${LENTICULAR_FLIP_GLSL}
+${EMBROIDERY_GLSL}
 `,
   dispatch: /* glsl */ `
   else if (e == 12) col = halftone(c, uv, uTilt, L);
@@ -48,6 +50,7 @@ ${LENTICULAR_FLIP_GLSL}
   else if (e == 16) col = shadowbox(c, uv, uTilt, lod);
   else if (e == 26) col = stainedGlass(c, uv, uTilt, L, m.r);
   else if (e == 76) col = lenticularFlip(c, uv, uTilt, lod, m.r);
+  else if (e == 118) col = embroidery(c, uv, uTilt, L, lod, m.r);
 `,
   layers: (gl) => {
     const heat = new HeatLayer(gl);
