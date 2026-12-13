@@ -35,6 +35,13 @@ test('it reads uCardK and uArt so hopper crystals work on every card shape', () 
   assert.match(BISMUTH_GLSL, /\buArt\b/);
 });
 
+test('hoppers are dense clusters with many thin staircase steps, not a few large squares', () => {
+  const cells = Number(BISMUTH_GLSL.match(/BI_CELLS\s*=\s*([0-9.]+)/)?.[1]);
+  const steps = Number(BISMUTH_GLSL.match(/BI_STEPS\s*=\s*([0-9.]+)/)?.[1]);
+  assert.ok(cells >= 6, `expected dense crystal domains, got ${cells}`);
+  assert.ok(steps >= 9, `expected many thin hopper steps, got ${steps}`);
+});
+
 const SRC = join(import.meta.dirname, '..', 'src');
 const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
 const uniforms = (src: string) => [...src.matchAll(/\buniform\s+\w+\s+(\w+)/g)].map((m) => m[1]);
