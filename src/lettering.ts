@@ -417,15 +417,27 @@ const STYLE_INDEX: Record<LetterStyle, number> = { ink: 0, deboss: 1, emboss: 2,
 
 /** Owns one renderer's copy of the lettering map and feeds the shader its uniforms. */
 /** Each piece's print as uniforms, worked out once per change rather than for every card drawn. */
-let fields: { key: unknown[]; styles: Int32Array; los: Float32Array; his: Float32Array; rainbows: Float32Array; bevels: Float32Array } | null = null;
+let fields: {
+  a: Lettering;
+  p: FieldPrints;
+  b: number;
+  pb: number;
+  styles: Int32Array;
+  los: Float32Array;
+  his: Float32Array;
+  rainbows: Float32Array;
+  bevels: Float32Array;
+} | null = null;
 function fieldUniforms() {
-  const key = [active, prints, bevel, plateBevel];
-  if (fields && key.every((k, i) => k === fields!.key[i])) return fields;
+  if (fields && fields.a === active && fields.p === prints && fields.b === bevel && fields.pb === plateBevel) return fields;
   // With no ink the die is the letter itself, so counters (the holes in a, e, o) stay open.
   const blind = active.ink === 'none';
   const each = TEXT_FIELDS.map(letteringOf);
   return (fields = {
-    key,
+    a: active,
+    p: prints,
+    b: bevel,
+    pb: plateBevel,
     styles: Int32Array.from(each, (f) => STYLE_INDEX[f.style]),
     los: Float32Array.from(each.flatMap((f) => hexToRgb(foilRamp(f)[0]))),
     his: Float32Array.from(each.flatMap((f) => hexToRgb(foilRamp(f)[1]))),
@@ -443,7 +455,7 @@ export class LetteringGL {
     this.tex = createTexture(gl, true);
   }
 
-  bind(p: Program, unit: number): void {
+  bind(p: Program, unit: number, full = true): void {
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE0 + unit);
     if (this.version !== mapVersion) {
@@ -452,8 +464,9 @@ export class LetteringGL {
     } else {
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
     }
-    const l = active;
     gl.uniform1i(p.u.uTextMap, unit);
+    if (!full) return;
+    const l = active;
     const f = fieldUniforms();
     gl.uniform4fv(p.u.uTextBox, fieldBoxes);
     gl.uniform1iv(p.u.uTextStyles, f.styles);

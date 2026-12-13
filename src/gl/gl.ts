@@ -43,13 +43,14 @@ export function startProgram(gl: WebGL2RenderingContext, vs: string, fs: string,
         for (const s of [v, f]) if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`Shader compile failed: ${gl.getShaderInfoLog(s)}`);
         throw new Error(`Program link failed: ${gl.getProgramInfoLog(prog)}`);
       }
-      const cache: Uniforms = {};
-      const u = new Proxy(cache, {
-        get(target, key: string) {
-          if (!(key in target)) target[key] = gl.getUniformLocation(prog, key);
-          return target[key];
-        },
-      });
+      const u: Uniforms = Object.create(null);
+      const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) as number;
+      for (let i = 0; i < count; i++) {
+        const info = gl.getActiveUniform(prog, i);
+        if (!info) continue;
+        const name = info.name.endsWith('[0]') ? info.name.slice(0, -3) : info.name;
+        u[name] = gl.getUniformLocation(prog, name);
+      }
       built = { prog, u, attr: (name) => gl.getAttribLocation(prog, name) };
       return built;
     },

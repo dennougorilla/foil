@@ -50,6 +50,11 @@ interface HandCard {
   turn: Spring;
   /** Where it was last drawn (canvas px), so a card leaving for the deck starts from there. */
   at: { x: number; y: number; w: number; h: number; rz: number };
+  /** Last written inline styles, so settled hand cards don't dirty DOM layout/style every frame. */
+  lastW: number;
+  lastH: number;
+  lastTx: string;
+  lastZ: number;
 }
 
 /** A card on its way from the hand into the deck. */
@@ -137,7 +142,9 @@ export class Stage {
   private lastTouch: [number, number] | null = null;
   private lastPointer: [number, number] = [0, 0];
   /** The finish (and shape) on the main card last frame, to greet a touch finish as it arrives. */
-  private shown: string | null = null;
+  private shownId: EditionId | null = null;
+  private shownW = 0;
+  private shownH = 0;
   /** The unseen finger that swipes a touch finish as it arrives, until someone touches it themselves. */
   private greet: Swipe | null = null;
   /** Touch (src/touch/heat.ts) is only for the touch finishes, which come in packs: it loads with the first of them. */
@@ -148,11 +155,46 @@ export class Stage {
   private demos = new Map<string, AutoTouch>();
 
   private hand: HandCard[] = [];
+  private handOrder: number[] = [];
   private leaving: Leaving[] = [];
   private hovered = -1;
   private focused = -1;
   private particles: Particle[] = [];
   private palette: [RGB, RGB, RGB];
+  private paletteEd: EditionId | null = null;
+  private paletteTarget: [RGB, RGB, RGB];
+  private backdropHex = '';
+  private backdropRgb: RGB = [0, 0, 0];
+  private lastInfoTx = '';
+  private peekEl: HTMLElement | null = null;
+  private lastPeekTx = '';
+  /** Scratch objects reused across frames to avoid per-frame allocations in stepHand/frame. */
+  private handTilt: [number, number] = [0, 0];
+  private handLight: [number, number] = [0.5, 0.35];
+  private handShadow: [number, number] = [0, 0];
+  private mainShadow: [number, number] = [0, 0];
+  private handDraw = {
+    cx: 0,
+    cy: 0,
+    w: 0,
+    h: 0,
+    rx: 0,
+    ry: 0,
+    rz: 0,
+    scale: 1,
+    edition: 0,
+    intensity: 1,
+    pixel: 0,
+    dot: 0,
+    dotFrame: false,
+    tilt: [0, 0] as [number, number],
+    light: [0.5, 0.35] as [number, number],
+    alpha: 1,
+    flash: 0,
+    shadow: [0, 0] as [number, number],
+    plate: false,
+    heat: undefined as HeatField | AutoTouch | undefined,
+  };
   /** The backdrop asked for last; the renderer keeps the old one on screen until the new one is ready. */
   private backdrop: BackdropId | null = null;
   private bgPointer: [number, number] = [0.5, 0.5];
@@ -174,6 +216,11 @@ export class Stage {
     o.bgCanvas.after(this.room);
     const ed = EDITIONS.find((e) => e.id === o.store.get().edition) ?? EDITIONS[0];
     this.palette = ed.swirl.map(hexToRgb) as [RGB, RGB, RGB];
+    this.paletteTarget = ed.swirl.map(hexToRgb) as [RGB, RGB, RGB];
+    this.paletteEd = ed.id;
+    this.handDraw.tilt = this.handTilt;
+    this.handDraw.light = this.handLight;
+    this.handDraw.shadow = this.handShadow;
     this.syncHand();
     this.bindPointer();
     // Deal-in: the card rises from below while spinning, the hand follows one by one.
@@ -312,6 +359,10 @@ export class Stage {
       dy: new Spring(0, 0, 150, 15),
       turn: new Spring(0, 0, 120, 14),
       at: { x: 0, y: 0, w: 0, h: 0, rz: 0 },
+      lastW: -1,
+      lastH: -1,
+      lastTx: '',
+      lastZ: -1,
     };
   }
 
@@ -535,14 +586,9 @@ export class Stage {
     const spacing = Math.min(w * 0.98, (hr.width - w * 1.35) / (perRow - 1));
     const midRow = (perRow - 1) / 2;
     const arcK = Math.min(2, 30 / (midRow * midRow));
-    const slot = (i: number) => {
-      const row = Math.floor(i / perRow);
-      const inRow = Math.min(perRow, count - row * perRow);
-      return { row, d: (i % perRow) - (inRow - 1) / 2 };
-    };
     // A single fan in a tall box sits in its middle rather than along its top.
     const top = rows === 1 && hr.height > 240 ? (rowH - h - 46) / 2 : 0;
-    return { hr, w, h, spacing, arcK, rowH, top, slot };
+    return { hr, w, h, spacing, arcK, rowH, top, perRow };
   }
 
   private frame = (now: number) => {
@@ -570,11 +616,18 @@ export class Stage {
 
     // Background palette eases to the selected edition
     const ed = EDITIONS.find((e) => e.id === state.edition) ?? EDITIONS[0];
+    if (ed.id !== this.paletteEd) {
+      this.paletteEd = ed.id;
+      for (let i = 0; i < 3; i++) this.paletteTarget[i] = hexToRgb(ed.swirl[i]);
+    }
     const k = 1 - Math.exp(-dt * 3);
-    ed.swirl.forEach((hex, i) => {
-      const t = hexToRgb(hex);
-      for (let j = 0; j < 3; j++) this.palette[i][j] += (t[j] - this.palette[i][j]) * k;
-    });
+    for (let i = 0; i < 3; i++) {
+      const p = this.palette[i];
+      const t = this.paletteTarget[i];
+      p[0] += (t[0] - p[0]) * k;
+      p[1] += (t[1] - p[1]) * k;
+      p[2] += (t[2] - p[2]) * k;
+    }
     if (state.backdrop !== this.backdrop) {
       const id = (this.backdrop = state.backdrop);
       // Fetched the first time one other than the swirl is wanted; a failed fetch keeps the old one.
@@ -582,9 +635,11 @@ export class Stage {
     }
     const touch = ed.touch ? this.useTouch() : null;
     // The size, not the shape's name: the Picture shape changes with the picture.
-    const size = `${shapeById(state.shape).w}x${shapeById(state.shape).h}`;
-    if (`${ed.id}|${size}` !== this.shown && (!ed.touch || touch)) {
-      this.shown = `${ed.id}|${size}`;
+    const sh = shapeById(state.shape);
+    if ((ed.id !== this.shownId || sh.w !== this.shownW || sh.h !== this.shownH) && (!ed.touch || touch)) {
+      this.shownId = ed.id;
+      this.shownW = sh.w;
+      this.shownH = sh.h;
       this.lastTouch = null;
       // A touch finish arrives with an unseen finger swiping it once, then cooling: a hint to touch.
       this.heat = ed.touch && touch ? new touch.HeatField(ed.touch, kOf(state.shape)) : null;
@@ -651,8 +706,14 @@ export class Stage {
         this.rz.target = 0;
       }
       const sub = 4;
+      const hdt = dt / sub;
       for (let i = 0; i < sub; i++) {
-        for (const s of [this.ox, this.oy, this.rx, this.ry, this.rz, this.sc]) s.step(dt / sub);
+        this.ox.step(hdt);
+        this.oy.step(hdt);
+        this.rx.step(hdt);
+        this.ry.step(hdt);
+        this.rz.step(hdt);
+        this.sc.step(hdt);
       }
       this.flash = Math.max(0, this.flash - dt * 2.2);
 
@@ -695,6 +756,8 @@ export class Stage {
       // The card's shadow drops further as it lifts or rises off the table.
       const lift = (this.sc.x * pose.scale - 1) * 120 - fy * 0.6 + (this.drag.active ? 14 : 0);
       this.warm(ed.touch && !this.hold && (over || this.rub.active) ? cardUv(px, py, cardPose) : null, dt);
+      this.mainShadow[0] = 10 + lift * 0.3 - (RY - pose.spin) * 18;
+      this.mainShadow[1] = 16 + lift * 0.5 + RX * 10;
       const drawn = this.cards.drawCard(
         {
           ...cardPose,
@@ -714,7 +777,7 @@ export class Stage {
           star: pose.star,
           // The finishes' own motion closes on the loop's length, as in the file.
           loop: tune.speed > 0 ? loopCycle(tune, !!ed.torch) : 0,
-          shadow: [10 + lift * 0.3 - (RY - pose.spin) * 18, 16 + lift * 0.5 + RX * 10],
+          shadow: this.mainShadow,
           rangeView: this.rangeView,
           heat: ed.touch ? (this.heat ?? undefined) : undefined,
           lamp: this.lampPower,
@@ -724,11 +787,17 @@ export class Stage {
       if (drawn && !this.firstCardAt) this.firstCardAt = performance.now();
       // Info box sways a little with the card, like a hanging tag.
       // ...but holds still while someone is pointing at it or typing in it.
-      if (this.o.info.matches(':hover, :focus-within')) this.o.info.style.transform = '';
-      else this.o.info.style.transform = `translate(${(this.ox.x * 0.12 + fx * 0.4).toFixed(1)}px, ${(this.oy.x * 0.12 + fy * 0.4).toFixed(1)}px) rotate(${(RZ * 0.25).toFixed(4)}rad)`;
+      const infoTx = this.o.info.matches(':hover, :focus-within')
+        ? ''
+        : `translate(${(this.ox.x * 0.12 + fx * 0.4).toFixed(1)}px, ${(this.oy.x * 0.12 + fy * 0.4).toFixed(1)}px) rotate(${(RZ * 0.25).toFixed(4)}rad)`;
+      if (infoTx !== this.lastInfoTx) this.o.info.style.transform = this.lastInfoTx = infoTx;
     }
 
     // The backdrop moves on the motion's clock, at the same place of the loop as a file (docs/backdrops.md).
+    if (state.backdropColor !== this.backdropHex) {
+      this.backdropHex = state.backdropColor;
+      this.backdropRgb = hexToRgb(state.backdropColor);
+    }
     const phase = backdropPhase(tune, motion.idleTime, !!ed.torch);
     this.bg.draw(
       {
@@ -738,7 +807,7 @@ export class Stage {
         pointer: this.bgPointer,
         focus: this.focus,
         card: r ? r.h / innerHeight : undefined,
-        color: hexToRgb(state.backdropColor),
+        color: this.backdropRgb,
       },
       q,
       innerWidth,
@@ -808,12 +877,15 @@ export class Stage {
   }
 
   private stepHand(dt: number, state: ReturnType<Store['get']>, deck: DOMRect | null) {
-    const { hr, w, h, spacing, arcK, rowH, top, slot } = this.handLayout(this.hand.length);
+    const count = this.hand.length;
+    const { hr, w, h, spacing, arcK, rowH, top, perRow } = this.handLayout(count);
     const ox = hr.left - this.canvasRect.left;
     const oy = hr.top - this.canvasRect.top;
     const active = this.hovered >= 0 ? this.hovered : this.focused;
-    const order: number[] = [];
-    this.hand.forEach((card, i) => {
+    const order = this.handOrder;
+    order.length = count;
+    for (let i = 0; i < count; i++) {
+      const card = this.hand[i];
       const sel = card.id === state.edition;
       const hot = i === active;
       // A folder's cards wait below until their pack's shader is ready, then deal in.
@@ -822,7 +894,9 @@ export class Stage {
       card.scale.target = hot ? 1.1 : sel ? 1.04 : 1;
       // Hovered card leans toward the pointer
       if (hot && this.hovered === i) {
-        const { row, d } = slot(i);
+        const row = Math.floor(i / perRow);
+        const inRow = Math.min(perRow, count - row * perRow);
+        const d = (i % perRow) - (inRow - 1) / 2;
         const cx = hr.left + hr.width / 2 + d * spacing;
         const cy = hr.top + top + row * rowH + 30 + h / 2;
         card.tiltY.target = clamp((this.pointer.x - cx) / (w / 2), -1, 1) * 0.35;
@@ -831,19 +905,45 @@ export class Stage {
         card.tiltX.target = 0;
         card.tiltY.target = 0;
       }
-      for (const s of [card.lift, card.scale, card.deal, card.tiltX, card.tiltY, card.dx, card.dy, card.turn]) s.step(dt);
-      order.push(i);
-    });
+      card.lift.step(dt);
+      card.scale.step(dt);
+      card.deal.step(dt);
+      card.tiltX.step(dt);
+      card.tiltY.step(dt);
+      card.dx.step(dt);
+      card.dy.step(dt);
+      card.turn.step(dt);
+      order[i] = i;
+    }
     // Draw so the selected and hovered cards sit on top of their neighbours.
+    // A card flying in from the deck stays on top until it lands.
+    const edSel = state.edition;
     order.sort((a, b) => {
-      // A card flying in from the deck stays on top until it lands.
-      const rank = (i: number) => (Math.abs(this.hand[i].dx.x) > 2 ? 3 : i === active ? 2 : this.hand[i].id === state.edition ? 1 : 0);
-      return rank(a) - rank(b);
+      const ca = this.hand[a];
+      const cb = this.hand[b];
+      const ra = Math.abs(ca.dx.x) > 2 ? 3 : a === active ? 2 : ca.id === edSel ? 1 : 0;
+      const rb = Math.abs(cb.dx.x) > 2 ? 3 : b === active ? 2 : cb.id === edSel ? 1 : 0;
+      return ra - rb;
     });
-    for (const i of order) {
+    const idle = this.motion ? 1 : 0;
+    const pixel = pixelCellsSmall(state.pixel);
+    const dot = dotGrid(state.dot);
+    const dotFrame = dotScopeOf(state) === 'frame';
+    const fxTime = motion.fx;
+    const draw = this.handDraw;
+    draw.w = w;
+    draw.h = h;
+    draw.intensity = state.intensity;
+    draw.pixel = pixel;
+    draw.dot = dot;
+    draw.dotFrame = dotFrame;
+    for (let oi = 0; oi < count; oi++) {
+      const i = order[oi];
       const card = this.hand[i];
       const e = editionById(card.id);
-      const { row, d } = slot(i);
+      const row = Math.floor(i / perRow);
+      const inRow = Math.min(perRow, count - row * perRow);
+      const d = (i % perRow) - (inRow - 1) / 2;
       const fan = d * 0.045;
       const arc = d * d * arcK;
       let x = hr.width / 2 + d * spacing;
@@ -861,44 +961,63 @@ export class Stage {
       x += card.dx.x;
       y += card.dy.x;
       const rot = fan * (1 - Math.min(card.lift.x / 40, 0.6));
-      card.el.style.width = `${w}px`;
-      card.el.style.height = `${h}px`;
-      card.el.style.transform = `translate(${(x - w / 2).toFixed(1)}px, ${(y - h / 2).toFixed(1)}px) rotate(${rot.toFixed(4)}rad)`;
-      card.el.style.zIndex = String(3 + (i === active ? 2 : 0));
+      if (card.lastW !== w) {
+        card.lastW = w;
+        card.el.style.width = `${w}px`;
+      }
+      if (card.lastH !== h) {
+        card.lastH = h;
+        card.el.style.height = `${h}px`;
+      }
+      const tx = `translate(${(x - w / 2).toFixed(1)}px, ${(y - h / 2).toFixed(1)}px) rotate(${rot.toFixed(4)}rad)`;
+      if (card.lastTx !== tx) {
+        card.lastTx = tx;
+        card.el.style.transform = tx;
+      }
+      const z = 3 + (i === active ? 2 : 0);
+      if (card.lastZ !== z) {
+        card.lastZ = z;
+        card.el.style.zIndex = String(z);
+      }
       if (i === active) {
         // The peek tag rides just above the card being pointed at.
-        const peek = this.o.hand.querySelector<HTMLElement>('.hand-peek');
-        if (peek) peek.style.transform = `translate(${x.toFixed(1)}px, ${(y - (h * card.scale.x) / 2 - 12).toFixed(1)}px) translate(-50%, -100%)`;
+        const peek = (this.peekEl ??= this.o.hand.querySelector<HTMLElement>('.hand-peek'));
+        if (peek) {
+          const ptx = `translate(${x.toFixed(1)}px, ${(y - (h * card.scale.x) / 2 - 12).toFixed(1)}px) translate(-50%, -100%)`;
+          if (this.lastPeekTx !== ptx) {
+            this.lastPeekTx = ptx;
+            peek.style.transform = ptx;
+          }
+        }
       }
       const t = this.time + i * 0.7;
-      const idle = this.motion ? 1 : 0;
-      card.at = { x: ox + x, y: oy + y, w, h, rz: rot };
-      this.cards.drawCard(
-        {
-          cx: ox + x,
-          cy: oy + y,
-          w,
-          h,
-          rx: card.tiltX.x + Math.sin(t * 0.8) * 0.06 * idle,
-          ry: card.tiltY.x + Math.cos(t * 0.7) * 0.08 * idle + card.turn.x,
-          rz: rot + card.deal.x * 0.6 * (d >= 0 ? 1 : -1),
-          scale: card.scale.x,
-          edition: e.shader,
-          intensity: state.intensity,
-          pixel: pixelCellsSmall(state.pixel),
-          dot: dotGrid(state.dot),
-          dotFrame: dotScopeOf(state) === 'frame',
-          tilt: [card.tiltY.x / 0.35 + Math.sin(t * 0.5) * 0.5 * idle, card.tiltX.x / 0.3 + Math.cos(t * 0.4) * 0.5 * idle],
-          // Blacklight's preview drifts its lamp round by itself.
-          light: e.torch ? torchAt(motion.fx / TORCH_DRIFT + i * 0.1) : [0.5, 0.35],
-          alpha: 1 - clamp(card.deal.x, 0, 1) * 0.6,
-          flash: 0,
-          shadow: [4 + card.lift.x * 0.12, 6 + card.lift.x * 0.25],
-          plate: false,
-          heat: e.touch ? this.demoAt(e.touch, motion.fx) : undefined,
-        },
-        motion.fx,
-      );
+      card.at.x = ox + x;
+      card.at.y = oy + y;
+      card.at.w = w;
+      card.at.h = h;
+      card.at.rz = rot;
+      draw.cx = ox + x;
+      draw.cy = oy + y;
+      draw.rx = card.tiltX.x + Math.sin(t * 0.8) * 0.06 * idle;
+      draw.ry = card.tiltY.x + Math.cos(t * 0.7) * 0.08 * idle + card.turn.x;
+      draw.rz = rot + card.deal.x * 0.6 * (d >= 0 ? 1 : -1);
+      draw.scale = card.scale.x;
+      draw.edition = e.shader;
+      this.handTilt[0] = card.tiltY.x / 0.35 + Math.sin(t * 0.5) * 0.5 * idle;
+      this.handTilt[1] = card.tiltX.x / 0.3 + Math.cos(t * 0.4) * 0.5 * idle;
+      if (e.torch) {
+        const tl = torchAt(fxTime / TORCH_DRIFT + i * 0.1);
+        this.handLight[0] = tl[0];
+        this.handLight[1] = tl[1];
+      } else {
+        this.handLight[0] = 0.5;
+        this.handLight[1] = 0.35;
+      }
+      draw.alpha = 1 - clamp(card.deal.x, 0, 1) * 0.6;
+      this.handShadow[0] = 4 + card.lift.x * 0.12;
+      this.handShadow[1] = 6 + card.lift.x * 0.25;
+      draw.heat = e.touch ? this.demoAt(e.touch, fxTime) : undefined;
+      this.cards.drawCard(draw, fxTime);
     }
   }
 
