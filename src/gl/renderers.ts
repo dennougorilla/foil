@@ -15,6 +15,15 @@ import type { QualityLevel } from '../quality';
 
 export type RGB = [number, number, number];
 
+const DEF_RGB: RGB = [0, 0, 0];
+const DEF_FOCUS: [number, number] = [0.5, 0.5];
+const DEF_BEAM: [number, number, number, number] = [0, 0.1, 0, 0];
+const DEF_SPOT: [number, number] = [0.3, 0];
+const DEF_STAR: [number, number, number] = [0, 0, 0];
+const DEF_UV: [number, number, number, number] = [0, 0, 1, 1];
+const DEF_K: [number, number] = [1, 1.4]; // any shape: fallback before first setFace
+const DEF_ART: [number, number, number, number] = [0, 0, 1, 1];
+
 /** One card program: the core with the open finishes, or the core with one pack's. */
 interface CardProgram {
   pending: PendingProgram;
@@ -117,7 +126,7 @@ export class BackgroundRenderer {
     this.held ??= { time: f.time, phase: f.phase ?? 0, pointer: f.pointer };
     this.pick();
     // Settled to a 256th of a color step and a pixel of place is settled.
-    const focus = f.focus ?? [0.5, 0.5];
+    const focus = f.focus ?? DEF_FOCUS;
     const key = [this.ids.get(this.shown), this.canvas.width, this.canvas.height, ...f.colors.flat().map((c) => Math.round(c * 256)), ...(f.color ?? []).map((c) => Math.round(c * 256)), Math.round(focus[0] * this.canvas.width), Math.round(focus[1] * this.canvas.height), Math.round((f.card ?? 0.6) * this.canvas.height)].join();
     if (key !== this.stillKey && this.render({ ...f, ...this.held })) this.stillKey = key;
   }
@@ -133,20 +142,21 @@ export class BackgroundRenderer {
     if (this.live && !this.shown.done()) return false;
     const { gl } = this;
     const p = this.shown.get();
+    const u = p.u;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.useProgram(p.prog);
     gl.bindVertexArray(this.vao);
-    gl.uniform2f(p.u.uRes, this.canvas.width, this.canvas.height);
-    gl.uniform1f(p.u.uTime, f.time);
-    gl.uniform1f(p.u.uPhase, f.phase ?? 0);
-    gl.uniform3fv(p.u.uC0, f.colors[0]);
-    gl.uniform3fv(p.u.uC1, f.colors[1]);
-    gl.uniform3fv(p.u.uC2, f.colors[2]);
-    gl.uniform3fv(p.u.uColor, f.color ?? [0, 0, 0]);
-    gl.uniform2f(p.u.uPointer, f.pointer[0], f.pointer[1]);
-    const focus = f.focus ?? [0.5, 0.5];
-    gl.uniform2f(p.u.uFocus, focus[0], focus[1]);
-    gl.uniform1f(p.u.uCard, f.card ?? 0.6);
+    gl.uniform2f(u.uRes, this.canvas.width, this.canvas.height);
+    if (u.uTime) gl.uniform1f(u.uTime, f.time);
+    if (u.uPhase) gl.uniform1f(u.uPhase, f.phase ?? 0);
+    if (u.uC0) gl.uniform3fv(u.uC0, f.colors[0]);
+    if (u.uC1) gl.uniform3fv(u.uC1, f.colors[1]);
+    if (u.uC2) gl.uniform3fv(u.uC2, f.colors[2]);
+    if (u.uColor) gl.uniform3fv(u.uColor, f.color ?? DEF_RGB);
+    if (u.uPointer) gl.uniform2f(u.uPointer, f.pointer[0], f.pointer[1]);
+    const focus = f.focus ?? DEF_FOCUS;
+    if (u.uFocus) gl.uniform2f(u.uFocus, focus[0], focus[1]);
+    if (u.uCard) gl.uniform1f(u.uCard, f.card ?? 0.6);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     return true;
   }
@@ -440,6 +450,7 @@ export class CardRenderer {
     const { gl } = this;
     const cp = this.program(packOfShader(d.edition) ?? 'open')!;
     const p = cp.pending.get();
+    const u = p.u;
     const f = this.faces.get(d.face ?? 'card');
     gl.useProgram(p.prog);
     gl.bindVertexArray(this.cardVao);
@@ -449,71 +460,78 @@ export class CardRenderer {
     gl.bindTexture(gl.TEXTURE_2D, f?.mask ?? null);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.back);
-    gl.uniform1i(p.u.uFace, 0);
-    gl.uniform1i(p.u.uMask, 1);
-    gl.uniform1i(p.u.uBack, 2);
-    this.lettering.bind(p, 3);
-    gl.uniform2f(p.u.uRes, this.cssW, this.cssH);
-    gl.uniform2f(p.u.uCenter, d.cx, d.cy);
-    gl.uniform2f(p.u.uSize, d.w, d.h);
-    gl.uniform3f(p.u.uRot, d.rx, d.ry, d.rz);
-    gl.uniform1f(p.u.uScale, d.scale);
-    gl.uniform1i(p.u.uEdition, d.edition);
-    gl.uniform1f(p.u.uIntensity, d.intensity);
-    gl.uniform1f(p.u.uTime, time);
-    gl.uniform1f(p.u.uPixel, d.pixel);
-    gl.uniform1f(p.u.uDot, d.dot ?? 0);
-    gl.uniform1f(p.u.uDotFrame, d.dotFrame ? 1 : 0);
-    gl.uniform2f(p.u.uTilt, d.tilt[0], d.tilt[1]);
-    gl.uniform2f(p.u.uLight, d.light[0], d.light[1]);
-    gl.uniform1f(p.u.uAlpha, d.alpha);
-    gl.uniform1f(p.u.uFlash, d.flash);
-    gl.uniform1f(p.u.uGlint, d.glint ?? -2);
-    const beam = d.beam ?? [0, 0.1, 0, 0];
-    gl.uniform4f(p.u.uBeam, beam[0], beam[1], beam[2], beam[3]);
-    const spot = d.spot ?? [0.3, 0];
-    gl.uniform2f(p.u.uSpot, spot[0], spot[1]);
-    gl.uniform1f(p.u.uDim, d.dim ?? 0);
-    const star = d.star ?? [0, 0, 0];
-    gl.uniform3f(p.u.uStar, star[0], star[1], star[2]);
-    gl.uniform1f(p.u.uFaceTexels, f?.texels ?? 1);
-    gl.uniform2f(p.u.uCardK, f?.k[0] ?? 1, f?.k[1] ?? 1.4);
-    gl.uniform4fv(p.u.uArt, f?.art ?? [0, 0, 1, 1]);
-    const uv = d.uv ?? [0, 0, 1, 1];
-    gl.uniform4f(p.u.uUvRect, uv[0], uv[1], uv[2], uv[3]);
-    gl.uniform1f(p.u.uPlate, d.plate === false ? 0 : 1);
-    gl.uniform1f(p.u.uLoop, d.loop ?? 0);
-    gl.uniform1f(p.u.uUvLamp, d.lamp ?? 1);
-    gl.uniform1f(p.u.uLayer, layer ? 1 : 0);
-    gl.uniform1f(p.u.uLayerK, layer?.strength ?? 1);
-    gl.uniform1f(p.u.uBlend, layer?.light ? 1 : 0);
-    gl.uniform1f(p.u.uUnderOn, layer?.under ? 1 : 0);
-    applyTune(gl, p.u, this.tune);
+    gl.uniform1i(u.uFace, 0);
+    gl.uniform1i(u.uMask, 1);
+    gl.uniform1i(u.uBack, 2);
+    const hasPlate = d.plate !== false;
+    this.lettering.bind(p, 3, hasPlate);
+    gl.uniform2f(u.uRes, this.cssW, this.cssH);
+    gl.uniform2f(u.uCenter, d.cx, d.cy);
+    gl.uniform2f(u.uSize, d.w, d.h);
+    gl.uniform3f(u.uRot, d.rx, d.ry, d.rz);
+    gl.uniform1f(u.uScale, d.scale);
+    gl.uniform1i(u.uEdition, d.edition);
+    gl.uniform1f(u.uIntensity, d.intensity);
+    gl.uniform1f(u.uTime, time);
+    gl.uniform1f(u.uPixel, d.pixel);
+    gl.uniform1f(u.uDot, d.dot ?? 0);
+    gl.uniform1f(u.uDotFrame, d.dotFrame ? 1 : 0);
+    gl.uniform2f(u.uTilt, d.tilt[0], d.tilt[1]);
+    gl.uniform2f(u.uLight, d.light[0], d.light[1]);
+    gl.uniform1f(u.uAlpha, d.alpha);
+    gl.uniform1f(u.uFlash, d.flash);
+    gl.uniform1f(u.uGlint, d.glint ?? -2);
+    const beam = d.beam ?? DEF_BEAM;
+    gl.uniform4f(u.uBeam, beam[0], beam[1], beam[2], beam[3]);
+    const spot = d.spot ?? DEF_SPOT;
+    gl.uniform2f(u.uSpot, spot[0], spot[1]);
+    gl.uniform1f(u.uDim, d.dim ?? 0);
+    const star = d.star ?? DEF_STAR;
+    gl.uniform3f(u.uStar, star[0], star[1], star[2]);
+    gl.uniform1f(u.uFaceTexels, f?.texels ?? 1);
+    const fk = f?.k ?? DEF_K;
+    const fart = f?.art ?? DEF_ART;
+    gl.uniform2f(u.uCardK, fk[0], fk[1]);
+    gl.uniform4fv(u.uArt, fart);
+    const uv = d.uv ?? DEF_UV;
+    gl.uniform4f(u.uUvRect, uv[0], uv[1], uv[2], uv[3]);
+    gl.uniform1f(u.uPlate, hasPlate ? 1 : 0);
+    if (u.uLoop) gl.uniform1f(u.uLoop, d.loop ?? 0);
+    if (u.uUvLamp) gl.uniform1f(u.uUvLamp, d.lamp ?? 1);
+    gl.uniform1f(u.uLayer, layer ? 1 : 0);
+    gl.uniform1f(u.uLayerK, layer?.strength ?? 1);
+    gl.uniform1f(u.uBlend, layer?.light ? 1 : 0);
+    gl.uniform1f(u.uUnderOn, layer?.under ? 1 : 0);
+    applyTune(gl, u, this.tune);
     (layer || d.area === 2 ? this.range2 : this.range).bind(p, 4, d.rangeView ?? 0, time);
     if (layer) this.range.bindAs(p, 10, 'Under');
-    for (const l of cp.layers) l.bind?.(p, d);
-    gl.activeTexture(gl.TEXTURE7);
-    gl.bindTexture(gl.TEXTURE_2D, this.layers);
-    gl.uniform1i(p.u.uLayers, 7);
-    gl.activeTexture(gl.TEXTURE8);
-    gl.bindTexture(gl.TEXTURE_2D, this.plate);
-    gl.uniform1i(p.u.uPlateBack, 8);
-    gl.uniform1f(p.u.uLayerCuts, this.layerCuts);
-    gl.uniform1f(p.u.uLayerRise, this.layersRise);
-    gl.uniform1f(p.u.uPlateMix, this.layerPlate);
-    gl.activeTexture(gl.TEXTURE9);
-    gl.bindTexture(gl.TEXTURE_2D, this.flip);
-    gl.uniform1i(p.u.uFlip, 9);
-    gl.uniform1f(p.u.uFlip2, this.hasFlip ? 1 : 0);
+    for (const l of cp.layers) l.bind?.(p, d, time, fk, fart);
+    if (u.uLayers) {
+      gl.activeTexture(gl.TEXTURE7);
+      gl.bindTexture(gl.TEXTURE_2D, this.layers);
+      gl.uniform1i(u.uLayers, 7);
+      gl.activeTexture(gl.TEXTURE8);
+      gl.bindTexture(gl.TEXTURE_2D, this.plate);
+      gl.uniform1i(u.uPlateBack, 8);
+      gl.uniform1f(u.uLayerCuts, this.layerCuts);
+      gl.uniform1f(u.uLayerRise, this.layersRise);
+      gl.uniform1f(u.uPlateMix, this.layerPlate);
+    }
+    if (u.uFlip) {
+      gl.activeTexture(gl.TEXTURE9);
+      gl.bindTexture(gl.TEXTURE_2D, this.flip);
+      gl.uniform1i(u.uFlip, 9);
+      gl.uniform1f(u.uFlip2, this.hasFlip ? 1 : 0);
+    }
 
     // Hard pixel drop shadow first, then the card itself.
     if (d.shadow) {
-      gl.uniform1f(p.u.uShadow, 1);
-      gl.uniform2f(p.u.uShift, d.shadow[0], d.shadow[1]);
+      gl.uniform1f(u.uShadow, 1);
+      gl.uniform2f(u.uShift, d.shadow[0], d.shadow[1]);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
-    gl.uniform1f(p.u.uShadow, 0);
-    gl.uniform2f(p.u.uShift, 0, 0);
+    gl.uniform1f(u.uShadow, 0);
+    gl.uniform2f(u.uShift, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     for (const l of cp.layers) l.after?.(this, d, time);
   }

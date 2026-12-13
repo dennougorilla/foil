@@ -118,10 +118,15 @@ step down. A browser that doesn't say (Safari) starts at full quality.
 **Less work on every frame, at every level** (the same pixels):
 
 - The stage reads every box it needs (the canvas, the card slot, the hand, and the deck only while a
-  card flies to or from it) before it writes any style, so a frame never forces a style pass.
+  card flies to or from it) before it writes any style, so a frame never forces a style pass; settled
+  hand cards and the info tag skip unchanged inline style writes altogether.
 - The proofs of the card (step 2, the folded recap) copy the stage canvas only while they are on
   screen: a copy reads the canvas back from the GPU, and on a phone they sit far below the card.
-- The lettering's per-piece uniforms are worked out once per change, not for every card drawn.
+- Active uniform locations are cached once at link time in a plain object, inactive pack-only
+  textures/uniforms are skipped, and thumbnail cards (`uPlate == 0`) skip lettering uniform uploads;
+  the lettering's per-piece uniforms are worked out once per change, not for every card drawn.
+- Build-time minification (`scripts/glslMin.ts` via `vite.config.ts`) strips comments and redundant
+  whitespace from `/* glsl */` template literals while keeping the source files readable.
 - The CRT filter is off by default, and while off its layers are hidden (`visibility: hidden`), so
   they cost nothing. See below for what it costs when on.
 
@@ -275,3 +280,31 @@ identical). Warmth and Glow differ between two runs of the same build (the unsee
 they were checked to within that. Bytes: first-load JavaScript 75.33 → 74.66 kB (English) and
 76.86 → 76.18 kB (Japanese), gzip of the entry and the language chunk measured the same way for
 both: touch (`touch/heat.ts`) left the first load and outweighs what was added.
+
+### Frame cost and first load (2026-12-13)
+
+Measured on 2026-12-13 (v0.16.0 → `perf/frame-cost`) on an Apple M6 (12 cores, macOS 27.2.1, Node
+v24.22.3), production builds served by `vite preview`, headless Chromium at 360 × 800 @ 2×, full
+quality (`?quality=0`). Each optimization was measured with `scripts/perf-budget.mjs --only` in
+three alternating base/branch pairs, using medians (Base ~42 ms in SwiftShader); main-thread work
+was additionally compared at `--cpu 10` (`base, holo, confetti, fireworks`). All 36 finishes were
+within budget (`<= 3×` Base, `<= 15 ms` main thread, backdrop `1%`) on this host after unlocking all
+packs (`owned`) in `scripts/perf-budget.mjs`.
+
+| Finish / metric | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Fireworks (× Base, SwiftShader) | 2.03× (85.3 ms) | **1.58×** (66.4 ms) | −22% |
+| Confetti (× Base, SwiftShader) | 1.95× (81.9 ms) | **1.58×** (66.4 ms) | −19% |
+| 3D Lenticular (× Base, SwiftShader) | 1.77× (73.8 ms) | **1.68×** (70.6 ms) | −4.3% |
+| Stardust (× Base, SwiftShader) | 1.55× (65.1 ms) | **1.50×** (62.2 ms) | −4.5% |
+| Stained Glass (× Base, SwiftShader) | 1.50× (63.2 ms) | **1.46×** (61.3 ms) | −3.0% |
+| Main thread at CPU 10× (median across 4 finishes) | 0.65 ms | **0.45 ms** | −31% |
+| First-load JS, English (`gzip -9`, decimal kB) | 79.95 kB | **74.38 kB** | −5.57 kB |
+| First-load JS, Japanese (`gzip -9`, decimal kB) | 81.44 kB | **75.87 kB** | −5.57 kB |
+
+Pixels: compared in Playwright on SwiftShader (`360 × 800 @ 2×`, `?quality=0`, reduced motion, fixed
+shader times `t = 0.0, 0.4, 1.7`, card interior inset 24 px to exclude the backdrop corners). Base
+is bit-identical (`max 0/255`); Fireworks, 3D Lenticular (with `colorLayers` settled at
+`uLayerRise = 1`), Stained Glass and Stardust all match to `max 1/255` (`0` pixels differing by
+`> 1`). Confetti's CPU-precomputed popper pieces match visually (`mean 0.039/255`; ~1 px float32
+FMA rounding drift on a few chaotic-hash pieces).

@@ -6,7 +6,7 @@ import type { GlobeView } from '../snowglobe';
 /** Per-renderer state a finish needs besides the face (Relief's map, Warmth's heat, Snow Globe's flakes). */
 export interface FinishLayer {
   setFace?(face: HTMLCanvasElement): void;
-  bind?(p: Program, d: CardDraw): void;
+  bind?(p: Program, d: CardDraw, time?: number, k?: readonly [number, number], art?: readonly [number, number, number, number]): void;
   /** Draws over the card once it is drawn (Snow Globe's flakes). */
   after?(view: GlobeView, d: CardDraw, time: number): void;
 }

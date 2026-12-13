@@ -109,7 +109,7 @@ export class RangeLayer {
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.uniform1i(p.u[`uRange${as}`], unit);
-    gl.uniform4fv(p.u[`uRangeKey${as}`], this.key);
+    gl.uniform1i(as ? p.u.uRangeUnder : p.u.uRange, unit);
+    gl.uniform4fv(as ? p.u.uRangeKeyUnder : p.u.uRangeKey, this.key);
   }
 }

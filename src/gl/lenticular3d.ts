@@ -24,24 +24,35 @@ float l3dCut(vec2 su) {
 // Where the art for a card point is found in view v (-1..1): march from the front of the
 // depth back until the ray meets the surface, so near things cover far ones.
 vec2 l3dFind(vec2 at, float v, float span, bool back) {
+  float vx = v * span;
+  if (abs(vx) < 1e-6) return at;
+  if (textureSize(uLayers, 0).x <= 1) return vec2(at.x + vx * L3D_FOCUS, at.y);
+  vec2 artSize = SB_ART.zw - SB_ART.xy;
+  float wy = (at.y - SB_ART.y) / artSize.y;
+  float wx0 = (at.x + vx * L3D_FOCUS - SB_ART.x) / artSize.x;
+  float dwx = -vx / artSize.x;
   const int N = 20;
   float hPrev = 1.0;
   for (int i = 0; i <= N; i++) {
     float h = 1.0 - float(i) / float(N);
-    if (l3dDepth(vec2(at.x + v * span * (L3D_FOCUS - h), at.y), back) >= h) {
-      if (i == 0) return vec2(at.x + v * span * (L3D_FOCUS - h), at.y);
+    vec2 wuv = vec2(wx0 + dwx * h, wy);
+    float d = back ? textureLod(uPlateBack, wuv, 0.6).a : textureLod(uLayers, wuv, 0.6).a;
+    if (d >= h) {
+      if (i == 0) return vec2(at.x + vx * (L3D_FOCUS - h), at.y);
       // Narrow the crossing down between the last step in front and this one.
       float lo = h, hi = hPrev;
       for (int j = 0; j < 4; j++) {
         float mid = 0.5 * (lo + hi);
-        if (l3dDepth(vec2(at.x + v * span * (L3D_FOCUS - mid), at.y), back) >= mid) lo = mid;
+        vec2 muv = vec2(wx0 + dwx * mid, wy);
+        float dm = back ? textureLod(uPlateBack, muv, 0.6).a : textureLod(uLayers, muv, 0.6).a;
+        if (dm >= mid) lo = mid;
         else hi = mid;
       }
-      return vec2(at.x + v * span * (L3D_FOCUS - lo), at.y);
+      return vec2(at.x + vx * (L3D_FOCUS - lo), at.y);
     }
     hPrev = h;
   }
-  return vec2(at.x + v * span * L3D_FOCUS, at.y);
+  return vec2(at.x + vx * L3D_FOCUS, at.y);
 }
 
 vec2 l3dSeen(vec2 at, float v, float span, bool back) { return clamp(l3dFind(at, v, span, back), SB_ART.xy, SB_ART.zw); }
@@ -50,13 +61,28 @@ vec2 l3dSeen(vec2 at, float v, float span, bool back) { return clamp(l3dFind(at,
 // plate at its own depth, so a tilt uncovers background instead of smearing the subject's edge.
 // near: the depth seen.
 vec3 l3dView(vec2 at, float v, float span, float lod, out float near) {
+  if (uLayerCuts <= 0.5) {
+    vec2 b = l3dSeen(at, v, span, true);
+    near = l3dDepth(b, true);
+    vec3 back = textureLod(uFace, b, lod).rgb;
+    if (uPlateMix > 0.0) back = mix(back, textureLod(uPlateBack, l3dWin(b), lod).rgb, uPlateMix);
+    return back;
+  }
   vec2 s = l3dSeen(at, v, span, false);
   float cut = l3dCut(s);
   near = l3dDepth(s, false);
+  if (cut > 0.99) return textureLod(uFace, s, lod).rgb;
+  // Outside the cut-out hole, the back plate has the same depth as uLayers, so its ray lands at s.
+  float dBack = cut <= 0.001 ? l3dDepth(s, true) : -1.0;
+  bool same = cut <= 0.001 && abs(dBack - near) < 0.0005;
+  vec2 b = same ? s : l3dSeen(at, v, span, true);
+  vec3 back = textureLod(uFace, b, lod).rgb;
+  if (uPlateMix > 0.0) back = mix(back, textureLod(uPlateBack, l3dWin(b), lod).rgb, uPlateMix);
+  if (cut <= 0.001) {
+    near = same ? dBack : l3dDepth(b, true);
+    return back;
+  }
   vec3 col = textureLod(uFace, s, lod).rgb;
-  if (cut > 0.99) return col;
-  vec2 b = l3dSeen(at, v, span, true);
-  vec3 back = mix(textureLod(uFace, b, lod).rgb, textureLod(uPlateBack, l3dWin(b), lod).rgb, uPlateMix);
   near = mix(l3dDepth(b, true), near, cut);
   return mix(back, col, cut);
 }
