@@ -213,10 +213,12 @@ void fwBurst(vec2 q, vec2 cen, float R, float u, float seed, float kind, vec3 co
     float k = -u / 0.18;
     vec2 head = cen + vec2(0.012 * sin(k * 7.0 + seed), 0.6 * k * k);
     vec2 ba = vec2(0.0, 0.05 + 0.14 * k);
-    float h = clamp(dot(q - head, ba) / dot(ba, ba), 0.0, 1.0);
-    float d = length(q - head - ba * h);
+    vec2 qh = q - head;
+    if (abs(qh.x) > 0.08 || qh.y < -0.08 || qh.y > ba.y + 0.08) return;
+    float h = clamp(dot(qh, ba) / dot(ba, ba), 0.0, 1.0);
+    float d = length(qh - ba * h);
     float fall = (1.0 - h) * (1.0 - h);
-    float core = smoothstep(0.007, 0.002, length(q - head));
+    float core = smoothstep(0.007, 0.002, length(qh));
     light += colA * (smoothstep(0.0045, 0.001, d) * fall + exp(-d / 0.01) * 0.2 * fall) + white * (core * 1.3 + smoothstep(0.002, 0.0, d) * fall * 0.6);
     shade = max(shade, smoothstep(0.014, 0.004, d) * fall * fwInk(colA));
     return;
@@ -224,22 +226,26 @@ void fwBurst(vec2 q, vec2 cen, float R, float u, float seed, float kind, vec3 co
   vec2 off = q - cen;
   // The flash as it opens.
   float flash = exp(-u * 45.0);
-  float r2 = dot(off, off);
-  light += white * flash * (ceStar(off, 0.17) * 0.9 + exp(-r2 / 0.0025) * 0.9);
-  shade = max(shade, vec3(flash * exp(-r2 / 0.012) * 0.45));
+  if (flash > 1e-4) {
+    float r2 = dot(off, off);
+    light += white * flash * (ceStar(off, 0.17) * 0.9 + exp(-r2 / 0.0025) * 0.9);
+    shade = max(shade, vec3(flash * exp(-r2 / 0.012) * 0.45));
+  }
   if (kind == 5.0) {
     // Small bursts: five little silver pops, one after another, that crackle out.
     for (int m = 0; m < 5; m++) {
       float fm = float(m);
       float um = u - fm * 0.045;
       if (um < 0.0 || um > 0.32) continue;
-      vec2 om = q - cen - (hash22(vec2(seed, fm)) - 0.5) * R * 1.5;
+      vec2 om = off - (hash22(vec2(seed, fm)) - 0.5) * R * 1.5;
       float lm = 1.0 - smoothstep(0.12, 0.32, um);
-      light += white * exp(-um * 50.0) * exp(-dot(om, om) / 0.0012);
-      if (length(om) > R * 0.5) continue;
+      float om2 = dot(om, om);
+      if (um < 0.2) light += white * exp(-um * 50.0) * exp(-om2 / 0.0012);
+      if (om2 > R * R * 0.25) continue;
       float a = floor(atan(om.y, om.x) / 0.5235988 + 0.5) * 0.5235988;
       vec2 p = vec2(cos(a), sin(a)) * R * 0.32 * (1.0 - exp(-um * 18.0)) + vec2(0.0, 0.12 * um * um);
       float d = length(om - p);
+      if (d > 0.09) continue;
       float crackle = step(0.3, hash12(vec2(a * 7.0 + fm * 13.0, floor(um * 80.0) + seed)));
       light += (colA * 1.2 + white * 0.3) * smoothstep(0.0045, 0.0012, d) * lm * crackle + colA * exp(-d / 0.012) * 0.12 * lm;
       shade = max(shade, smoothstep(0.012, 0.004, d) * lm * crackle * fwInk(colA));
@@ -252,9 +258,10 @@ void fwBurst(vec2 q, vec2 cen, float R, float u, float seed, float kind, vec3 co
   float fadeA = kind == 0.0 ? 0.45 : 0.3;
   float life = 1.0 - smoothstep(fadeA, kind == 0.0 ? 0.8 : 0.6, u);
   float sag = grav * u * u;
+  float distC = length(off - vec2(0.0, sag * 0.5));
   // A faint wash of its colour bleeds round the burst while it burns, so it stands out over bright art.
-  shade = max(shade, fwInk(colA) * life * 0.16 * smoothstep(R * 1.4, R * 0.3, length(off - vec2(0.0, sag * 0.5))));
-  if (life <= 0.0 || length(off - vec2(0.0, sag * 0.5)) > R * 1.15 + sag + 0.04) return;
+  shade = max(shade, fwInk(colA) * life * 0.16 * smoothstep(R * 1.4, R * 0.3, distC));
+  if (life <= 0.0 || distC > R * 1.15 + sag + 0.04) return;
   bool shaped = kind == 2.0 || kind == 4.0;
   float rays = shaped ? 40.0 : 36.0;
   float sector = 6.2831853 / rays;
@@ -262,35 +269,55 @@ void fwBurst(vec2 q, vec2 cen, float R, float u, float seed, float kind, vec3 co
   float dt = trail > 0.0 ? trail : 0.02;
   // A willow's sparks keep drifting outwards as they fall, so their trails bend into arcs.
   float drag = kind == 0.0 ? 4.5 : 11.0;
+  float crackleMix = smoothstep(fadeA - 0.15, fadeA + 0.05, u);
+  float u60 = floor(u * 60.0) + seed;
+  float u30 = floor(u * 30.0) + seed;
   for (int j = 0; j < 10; j++) {
     if (j >= samples) break;
     float uj = u - float(j) * dt;
     if (uj < 0.0) break;
+    float sagJ = grav * uj * uj;
+    float expJ = 1.0 - exp(-uj * drag);
+    float sagN = sagJ, expN = expJ;
+    if (trail > 0.0) {
+      float un = min(uj + dt, u);
+      sagN = grav * un * un;
+      expN = 1.0 - exp(-un * drag);
+    }
+    vec2 v = off - vec2(0.0, sagJ);
+    float vr = length(v);
+    float dSag = sagN - sagJ;
+    if (vr > R * 1.12 * expN + dSag + 0.09) continue;
+    if (!shaped && vr < R * 0.8 * expJ - dSag - 0.09) continue;
     float fresh = 1.0 - float(j) / float(samples);
     // Older parts of a trail are thinner and dimmer.
     float taper = fresh * fresh;
-    vec2 v = off - vec2(0.0, grav * uj * uj);
+    // Chrysanthemum tips turn colour halfway; a willow's trail cools to orange.
+    vec3 col = mix(colA, colB, smoothstep(0.14, 0.3, uj));
+    if (kind == 0.0) col = mix(col, vec3(1.0, 0.42, 0.08), 1.0 - fresh);
+    vec3 inkCol = fwInk(col);
+    float lw = 0.0008 + 0.0026 * taper;
     float a = atan(v.y, v.x) / sector - 0.5;
     float s0 = floor(a + 0.5);
+    float alt = fract(a + 0.5) > 0.5 ? 1.0 : -1.0;
     for (int k = 0; k < 2; k++) {
-      float i = mod(s0 + (k == 0 ? 0.0 : (fract(a + 0.5) > 0.5 ? 1.0 : -1.0)), rays);
+      float i = mod(s0 + (k == 0 ? 0.0 : alt), rays);
       float hi = hash12(vec2(i, seed));
       // Each spark has its own size and brightness, so a burst never reads as a string of beads.
       float hs = hash12(vec2(i, seed + 11.0));
-      float bright = 0.45 + 1.1 * pow(hash12(vec2(i, seed + 13.0)), 2.0);
       float th = (i + 0.5 + (shaped ? 0.0 : (hi - 0.5) * 0.6)) * sector;
       float reach = shaped ? fwReach(kind, th) * (0.95 + 0.1 * hs) : 0.8 + 0.3 * hash12(vec2(seed, i + 7.0));
       vec2 dir = vec2(cos(th), sin(th)) * R * reach;
-      vec2 pj = cen + vec2(0.0, grav * uj * uj) + dir * (1.0 - exp(-uj * drag));
+      vec2 pj = cen + vec2(0.0, sagJ) + dir * expJ;
       float d = length(q - pj);
+      float line = trail > 0.0 ? ceSeg(q, pj, cen + vec2(0.0, sagN) + dir * expN) : 1.0;
+      if (d > 0.09 && line > 0.08) continue;
+      float bright = 0.45 + 1.1 * pow(hash12(vec2(i, seed + 13.0)), 2.0);
       float w = 0.0022 + 0.0068 * hs * (trail > 0.0 ? taper : 1.0);
-      // Chrysanthemum tips turn colour halfway; a willow's trail cools to orange.
-      vec3 col = mix(colA, colB, smoothstep(0.14, 0.3, uj));
-      if (kind == 0.0) col = mix(col, vec3(1.0, 0.42, 0.08), 1.0 - fresh);
       // Late on, the grains crackle on and off.
-      float crackle = mix(1.0, step(0.4, hash12(vec2(i * 13.0 + float(j), floor(u * 60.0) + seed))), smoothstep(fadeA - 0.15, fadeA + 0.05, u));
+      float crackle = crackleMix > 0.0 ? mix(1.0, step(0.4, hash12(vec2(i * 13.0 + float(j), u60))), crackleMix) : 1.0;
       // A trail shows its head as a grain and only the odd glitter behind it.
-      float on = trail <= 0.0 || j == 0 ? 1.0 : step(0.8, hash12(vec2(i * 7.0 + float(j), floor(u * 30.0) + seed))) * 0.6;
+      float on = trail <= 0.0 || j == 0 ? 1.0 : step(0.8, hash12(vec2(i * 7.0 + float(j), u30))) * 0.6;
       // Foil grains: each ray leans its own way and flashes as the card tilts.
       vec2 n = hash22(vec2(i, seed + 3.0)) * 2.0 - 1.0;
       float lit = 0.6 + 0.9 * pow(0.5 + 0.5 * sin(dot(n, t) * 3.0 + hi * 6.2831), 4.0);
@@ -299,51 +326,54 @@ void fwBurst(vec2 q, vec2 cen, float R, float u, float seed, float kind, vec3 co
       float rim = smoothstep(w * 3.0, w * 0.9, d) * fresh * crackle * on;
       if (trail > 0.0) {
         // The streak it burnt on its way to the next grain, thinning with age.
-        float un = min(uj + dt, u);
-        float line = ceSeg(q, pj, cen + vec2(0.0, grav * un * un) + dir * (1.0 - exp(-un * drag)));
-        float lw = 0.0008 + 0.0026 * taper;
         grain += smoothstep(lw, lw * 0.3, line) * taper * (0.8 + 0.4 * bright);
         halo += exp(-line / 0.01) * 0.14 * taper;
         rim = max(rim, smoothstep(lw * 3.0, lw, line) * taper * 0.8);
       }
       light += (col * (grain * 1.2 + halo) + white * grain * 0.25 * fresh) * lit * life;
-      shade = max(shade, rim * life * fwInk(col));
+      shade = max(shade, rim * life * inkCol);
     }
   }
 }
 
 // The sparkler (senko hanabi) running round the frame: a hot bead, a long glowing fuse behind it
 // and pine-needle sparks that crackle off it.
-vec3 fwSparkler(vec2 q, float ps, float which, inout float soot) {
+vec3 fwSparkler(vec2 q, float ps, float which, float pathDist, inout float soot) {
   float s = ps * 0.5 + which * 0.5 + 0.18;
   vec2 head = fwPath(s);
   float d = length(q - head);
+  float fuseReach = 0.112 * (uCardK.x + uCardK.y) + 0.08;
+  if (d > fuseReach) return vec3(0.0);
   vec3 add = vec3(1.0, 0.97, 0.85) * smoothstep(0.011, 0.004, d) + vec3(1.0, 0.5, 0.12) * exp(-d / 0.016) * 0.8;
   soot = max(soot, exp(-d / 0.04));
   // The burnt fuse glows on behind it, cooling from orange to deep red.
-  vec2 prev = head;
-  for (int k = 1; k < 15; k++) {
-    float age = float(k) / 15.0;
-    vec2 p = fwPath(s - float(k) * 0.004);
-    float e = ceSeg(q, p, prev);
-    prev = p;
-    float ember = (1.0 - age) * (1.0 - age);
-    add += mix(vec3(1.0, 0.55, 0.15), vec3(0.8, 0.12, 0.04), age) * (smoothstep(0.003, 0.0008, e) * 1.1 + exp(-e / 0.01) * 0.12) * ember;
-    soot = max(soot, smoothstep(0.012, 0.0, e) * (1.0 - age) * 0.5);
+  if (pathDist < 0.08) {
+    vec2 prev = head;
+    for (int k = 1; k < 15; k++) {
+      float age = float(k) / 15.0;
+      vec2 p = fwPath(s - float(k) * 0.004);
+      float e = ceSeg(q, p, prev);
+      prev = p;
+      float ember = (1.0 - age) * (1.0 - age);
+      add += mix(vec3(1.0, 0.55, 0.15), vec3(0.8, 0.12, 0.04), age) * (smoothstep(0.003, 0.0008, e) * 1.1 + exp(-e / 0.01) * 0.12) * ember;
+      soot = max(soot, smoothstep(0.012, 0.0, e) * (1.0 - age) * 0.5);
+    }
   }
   // Shorter needles under the name.
-  float reach = mix(1.0, 0.45, smoothstep(1.3, 1.36, head.y));
-  float tick = floor(ps * 90.0);
-  for (int k = 0; k < 6; k++) {
-    vec2 hk = hash22(vec2(float(k) + which * 17.0, tick));
-    if (hk.y < 0.25) continue;
-    float an = hk.x * 6.2831853;
-    vec2 dir = vec2(cos(an), sin(an));
-    float len = (0.025 + 0.055 * hk.y) * reach;
-    float e = ceSeg(q, head + dir * 0.01, head + dir * len);
-    vec2 mid = head + dir * len * 0.6;
-    e = min(e, ceSeg(q, mid, mid + ceRot(hk.y > 0.6 ? 0.7 : -0.7) * dir * len * 0.4));
-    add += vec3(1.0, 0.78, 0.38) * smoothstep(0.003, 0.0, e) * 1.1;
+  if (d < 0.09) {
+    float reach = mix(1.0, 0.45, smoothstep(1.3, 1.36, head.y));
+    float tick = floor(ps * 90.0);
+    for (int k = 0; k < 6; k++) {
+      vec2 hk = hash22(vec2(float(k) + which * 17.0, tick));
+      if (hk.y < 0.25) continue;
+      float an = hk.x * 6.2831853;
+      vec2 dir = vec2(cos(an), sin(an));
+      float len = (0.025 + 0.055 * hk.y) * reach;
+      float e = ceSeg(q, head + dir * 0.01, head + dir * len);
+      vec2 mid = head + dir * len * 0.6;
+      e = min(e, ceSeg(q, mid, mid + ceRot(hk.y > 0.6 ? 0.7 : -0.7) * dir * len * 0.4));
+      add += vec3(1.0, 0.78, 0.38) * smoothstep(0.003, 0.0, e) * 1.1;
+    }
   }
   return add;
 }
@@ -351,58 +381,65 @@ vec3 fwSparkler(vec2 q, float ps, float which, inout float soot) {
 vec3 fireworks(vec3 c, vec2 uv, vec2 t, float art) {
   vec2 ruv = tuneFaceUv(uv);
   vec2 q = ruv * uCardK;
-  // The picture stays as it is: the fireworks carry their own light, with a soft tinted rim and a
-  // touch of shade around each burst so they read over bright art too.
-  // Three bursts, unevenly staggered through a cycle, each a different kind; live, every cycle
-  // brings other kinds, colours, sizes and places.
-  float P = cePeriod(3.0);
-  // Phased so a still card (time 0) shows a star and a willow, a PNG (1.7 s) a chrysanthemum and a
-  // peony, and an exported loop a star, a willow and a heart.
-  float x = uTime / P + 0.32;
-  vec3 light = vec3(0.0);
-  vec3 shade = vec3(0.0);
-  for (int k = 0; k < 3; k++) {
-    float fk = float(k);
-    float xk = x + fk / 3.0 + 0.05 * sin(fk * 2.3);
-    float idx = ceCycle(xk, P);
-    // Every other kind of the list, so the three in a cycle always differ.
-    float kind = mod(idx + fk * 2.0 + 4.0, 6.0);
-    vec2 hh = hash22(vec2(idx * 3.1 + fk, 5.0));
-    float slot = mod(fk + idx, 3.0);
-    vec2 cen = vec2((0.24 + 0.26 * slot + (hh.x - 0.5) * 0.12) * uCardK.x, 0.2 + 0.28 * hh.y);
-    float size = 0.21 + 0.1 * hash12(vec2(idx, fk + 2.0));
-    float R = kind == 0.0 ? size * 1.15 : kind == 2.0 || kind == 4.0 ? size * 0.85 : size;
-    // A heart hangs below its notch.
-    if (kind == 2.0) cen.y -= R * 0.45;
-    float ci = floor(hash12(vec2(idx, fk + 9.0)) * 4.0);
-    vec3 colA = kind == 0.0 ? fwColor(ci < 3.0 ? 0.0 : 1.0) : kind == 2.0 ? fwColor(ci < 2.0 ? 2.0 : 0.0) : kind == 5.0 ? fwColor(1.0) : fwColor(ci);
-    vec3 colB = kind == 1.0 ? fwColor(ci + 1.0 + floor(hh.x * 2.0)) : colA;
-    fwBurst(q, cen, R, fract(xk) - 0.18, idx * 7.0 + fk, kind, colA, colB, t, light, shade);
+  vec3 sky = c;
+  if (art > 0.0) {
+    // The picture stays as it is: the fireworks carry their own light, with a soft tinted rim and a
+    // touch of shade around each burst so they read over bright art too.
+    // Three bursts, unevenly staggered through a cycle, each a different kind; live, every cycle
+    // brings other kinds, colours, sizes and places.
+    float P = cePeriod(3.0);
+    // Phased so a still card (time 0) shows a star and a willow, a PNG (1.7 s) a chrysanthemum and a
+    // peony, and an exported loop a star, a willow and a heart.
+    float x = uTime / P + 0.32;
+    vec3 light = vec3(0.0);
+    vec3 shade = vec3(0.0);
+    for (int k = 0; k < 3; k++) {
+      float fk = float(k);
+      float xk = x + fk / 3.0 + 0.05 * sin(fk * 2.3);
+      float idx = ceCycle(xk, P);
+      // Every other kind of the list, so the three in a cycle always differ.
+      float kind = mod(idx + fk * 2.0 + 4.0, 6.0);
+      vec2 hh = hash22(vec2(idx * 3.1 + fk, 5.0));
+      float slot = mod(fk + idx, 3.0);
+      vec2 cen = vec2((0.24 + 0.26 * slot + (hh.x - 0.5) * 0.12) * uCardK.x, 0.2 + 0.28 * hh.y);
+      float size = 0.21 + 0.1 * hash12(vec2(idx, fk + 2.0));
+      float R = kind == 0.0 ? size * 1.15 : kind == 2.0 || kind == 4.0 ? size * 0.85 : size;
+      // A heart hangs below its notch.
+      if (kind == 2.0) cen.y -= R * 0.45;
+      float ci = floor(hash12(vec2(idx, fk + 9.0)) * 4.0);
+      vec3 colA = kind == 0.0 ? fwColor(ci < 3.0 ? 0.0 : 1.0) : kind == 2.0 ? fwColor(ci < 2.0 ? 2.0 : 0.0) : kind == 5.0 ? fwColor(1.0) : fwColor(ci);
+      vec3 colB = kind == 1.0 ? fwColor(ci + 1.0 + floor(hh.x * 2.0)) : colA;
+      fwBurst(q, cen, R, fract(xk) - 0.18, idx * 7.0 + fk, kind, colA, colB, t, light, shade);
+    }
+    // A few stars printed in foil on the dark parts of the picture; they glint as the card tilts.
+    vec2 sg = q * 16.0;
+    vec2 sc = floor(sg);
+    float hs = hash12(sc + 4.2);
+    if (hs > 0.84) {
+      vec4 bl = face(uv, 4.0);
+      float dark = 1.0 - smoothstep(0.25, 0.5, luma(bl.rgb / max(bl.a, 1e-4)));
+      vec2 so = fract(sg) - 0.5 - (hash22(sc + 1.3) - 0.5) * 0.5;
+      float lit = pow(0.5 + 0.5 * sin(dot(hash22(sc) * 2.0 - 1.0, t) * 3.4 + hs * 40.0), 6.0);
+      light += vec3(1.0, 0.86, 0.52) * ceStar(so, 0.18 + 0.22 * lit) * (0.3 + 1.1 * lit) * dark;
+    }
+    if (dot(light, vec3(1.0)) + dot(shade, vec3(1.0)) > 0.0) {
+      // Lettering and the subject's outlines stay clear: where the picture has strong contrast, the
+      // fireworks pass faintly behind it. Judged a few mip levels down, so dithering and pixel art
+      // don't count as detail.
+      float detail = abs(luma(face(uv, 3.0).rgb) - luma(face(uv, 5.5).rgb));
+      float clear = 1.0 - 0.8 * smoothstep(0.1, 0.25, detail);
+      light *= clear;
+      shade *= clear;
+      // The brighter the picture under a spark, the deeper its (thin) rim, so gold still shows on white.
+      sky = c * (1.0 - min(shade * (0.4 + 0.6 * luma(c)), vec3(0.88))) + light;
+    }
   }
-  // A few stars printed in foil on the dark parts of the picture; they glint as the card tilts.
-  vec4 bl = face(uv, 4.0);
-  float dark = 1.0 - smoothstep(0.25, 0.5, luma(bl.rgb / max(bl.a, 1e-4)));
-  vec2 sg = q * 16.0;
-  vec2 sc = floor(sg);
-  float hs = hash12(sc + 4.2);
-  if (hs > 0.84) {
-    vec2 so = fract(sg) - 0.5 - (hash22(sc + 1.3) - 0.5) * 0.5;
-    float lit = pow(0.5 + 0.5 * sin(dot(hash22(sc) * 2.0 - 1.0, t) * 3.4 + hs * 40.0), 6.0);
-    light += vec3(1.0, 0.86, 0.52) * ceStar(so, 0.18 + 0.22 * lit) * (0.3 + 1.1 * lit) * dark;
-  }
-  // Lettering and the subject's outlines stay clear: where the picture has strong contrast, the
-  // fireworks pass faintly behind it. Judged a few mip levels down, so dithering and pixel art
-  // don't count as detail.
-  float detail = abs(luma(face(uv, 3.0).rgb) - luma(face(uv, 5.5).rgb));
-  float clear = 1.0 - 0.8 * smoothstep(0.1, 0.25, detail);
-  light *= clear;
-  shade *= clear;
-  // The brighter the picture under a spark, the deeper its (thin) rim, so gold still shows on white.
-  vec3 sky = c * (1.0 - min(shade * (0.4 + 0.6 * luma(c)), vec3(0.88))) + light;
   // The frame stays as printed, with the sparkler running round it.
   float ps = fract(uTime / cePeriod(4.8) + 0.1);
+  vec2 fd = abs(q - FW_C) - (FW_H - FW_R);
+  float pathDist = abs(length(max(fd, 0.0)) + min(max(fd.x, fd.y), 0.0) - FW_R);
   float soot = 0.0;
-  vec3 fuse = fwSparkler(q, ps, 0.0, soot) + fwSparkler(q, ps, 1.0, soot);
+  vec3 fuse = fwSparkler(q, ps, 0.0, pathDist, soot) + fwSparkler(q, ps, 1.0, pathDist, soot);
   return mix(c * (1.0 - 0.45 * soot), sky, art) + fuse;
 }
 ${SNOWGLOBE_GLSL}
