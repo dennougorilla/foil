@@ -1,12 +1,14 @@
-// Metal pack: Platinum, Gold, Relief, Chameleon and Cosmo Holo (the showpiece). See docs/packs.md.
+// Metal pack: Platinum, Gold, Relief, Ghost, Chameleon and Cosmo Holo (the showpiece). See docs/packs.md.
 import { RELIEF_GLSL, ReliefGL } from '../../relief';
 import { PLATINUM_GLSL } from '../platinum';
 import { COSMOHOLO_GLSL } from '../cosmoholo';
 import { CHAMELEON_GLSL } from '../chameleon';
+import { GHOST_GLSL } from '../ghost';
 import type { FinishModule } from './types';
 
-/** Relief's shader index (see src/editions.ts). */
+/** Shader indices that read the relief map (see src/editions.ts). */
 const RELIEF = 15;
+const GHOST = 124;
 
 const finishes: FinishModule = {
   glsl: /* glsl */ `
@@ -24,6 +26,7 @@ vec3 gold(vec3 c, vec2 uv, vec2 t, float L) {
 }
 
 ${RELIEF_GLSL}
+${GHOST_GLSL}
 ${PLATINUM_GLSL}
 ${COSMOHOLO_GLSL}
 ${CHAMELEON_GLSL}
@@ -34,10 +37,11 @@ ${CHAMELEON_GLSL}
   else if (e == 24) col = platinum(c, uv, uTilt, L, m.r);
   else if (e == 18) col = cosmoholo(c, uv, uTilt, L);
   else if (e == 90) col = chameleon(c, uv, uTilt, L, m.r);
+  else if (e == 124) col = ghost(c, uv, uTilt, lod, m.r);
 `,
   layers: (gl, live) => {
     const relief = new ReliefGL(gl, live);
-    return [{ setFace: (face) => relief.setFace(face), bind: (p, d) => relief.bind(p, 5, d.edition === RELIEF) }];
+    return [{ setFace: (face) => relief.setFace(face), bind: (p, d) => relief.bind(p, 5, d.edition === RELIEF || d.edition === GHOST) }];
   },
 };
 export default finishes;
