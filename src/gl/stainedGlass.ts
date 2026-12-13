@@ -23,23 +23,30 @@ vec2 sgSeed(vec2 cell) { return 0.15 + 0.7 * hash22(cell * 1.37 + 11.0); }
 // Distance to the pane's border (in pane units); \`seed\` and \`cell\` come back for the pane.
 float sgPanes(vec2 p, out vec2 seed, out vec2 cell) {
   vec2 ip = floor(p), fp = fract(p);
-  vec2 mg = vec2(0.0), mr = vec2(0.0);
-  float md = 8.0;
+  vec2 mg = vec2(0.0), mr = vec2(0.0), ms = vec2(0.0);
+  float mr2 = 8.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 g = vec2(i, j);
-    vec2 r = g + sgSeed(ip + g) - fp;
+    vec2 s = sgSeed(ip + g);
+    vec2 r = g + s - fp;
     float d = dot(r, r);
-    if (d < md) { md = d; mr = r; mg = g; }
+    if (d < mr2) { mr2 = d; mr = r; mg = g; ms = s; }
   }
-  md = 8.0;
-  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+  float md2 = 64.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    if (i == 0 && j == 0) continue;
     vec2 g = mg + vec2(i, j);
     vec2 r = g + sgSeed(ip + g) - fp;
-    if (dot(mr - r, mr - r) > 1e-5) md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
+    vec2 v = r - mr;
+    float v2 = dot(v, v);
+    if (v2 > 1e-5) {
+      float proj = 0.5 * (dot(r, r) - mr2);
+      if (proj * proj < md2 * v2) md2 = (proj * proj) / v2;
+    }
   }
   cell = ip + mg;
-  seed = cell + sgSeed(cell);
-  return md;
+  seed = cell + ms;
+  return sqrt(md2);
 }
 
 // The border: one strip per stretch of each side, mitred from the window's corners to the
@@ -99,7 +106,8 @@ vec3 stainedGlass(vec3 c, vec2 uv, vec2 t, float L, float art) {
     // change, and the part of a pane across it is its own sheet in the colour on that side.
     // Only shapes that still stand out when blurred to about a pane's corner get lead; small
     // marks (stars, dither, texture) stay on the glass as paint.
-    outline = smoothstep(0.28, 0.36, sgChange(uv, 5.5, 2.4)) * smoothstep(0.36, 0.5, sgChange(uv, 18.0, 4.4));
+    float o1 = smoothstep(0.28, 0.36, sgChange(uv, 5.5, 2.4));
+    outline = o1 > 0.0 ? o1 * smoothstep(0.36, 0.5, sgChange(uv, 18.0, 4.4)) : 0.0;
     vec4 mid = face(uv, 3.0);
     vec3 local = mid.rgb / max(mid.a, 1e-4);
     float split = smoothstep(0.18, 0.32, length(local - sheet));
@@ -167,9 +175,10 @@ vec3 stainedGlass(vec3 c, vec2 uv, vec2 t, float L, float art) {
   // Seeds: tiny bubbles caught in the glass, glinting when the light is behind them.
   vec2 bp = p * 9.0;
   vec2 bc = floor(bp);
-  float bub = step(0.965, hash12(bc + cell * 7.0));
-  float bd = length(fract(bp) - 0.5 - (hash22(bc) - 0.5) * 0.5);
-  col += uTLight * bub * smoothstep(0.16, 0.04, bd) * (0.12 + 0.8 * glow);
+  if (hash12(bc + cell * 7.0) >= 0.965) {
+    float bd = length(fract(bp) - 0.5 - (hash22(bc) - 0.5) * 0.5);
+    col += uTLight * smoothstep(0.16, 0.04, bd) * (0.12 + 0.8 * glow);
+  }
 
   // Lead: opaque came with a rounded top that catches the room light along its ridge. The
   // glass beside it sits in a little shade of putty.
