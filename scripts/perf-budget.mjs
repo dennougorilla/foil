@@ -29,10 +29,11 @@ const FINISH_MAIN = 15;
 const BACKDROP = 0.3;
 
 const editions = readFileSync(new URL('../src/editions.ts', import.meta.url), 'utf8');
-const ids = [...editions.matchAll(/\{ id: '(\w+)', shader: \d+/g)].map((m) => m[1]).filter((id) => !ONLY.length || ONLY.includes(id));
+const allIds = [...editions.matchAll(/\{ id: '(\w+)', shader: \d+/g)].map((m) => m[1]);
+const ids = allIds.filter((id) => !ONLY.length || ONLY.includes(id));
 const depth = new Set([...editions.matchAll(/\{ id: '(\w+)'[^\n]*depth: true/g)].map((m) => m[1]));
 const OPEN = ['base', 'foil', 'holo', 'poly', 'negative', 'prism', 'glitch'];
-const ALL_PACKS = { opened: ['metal', 'light', 'nature', 'studio', 'supporter'], supporter: true };
+const ALL_PACKS = { owned: allIds.filter((id) => !OPEN.includes(id)), supporter: true };
 
 /** Knows when the main card (the one with its nameplate) is first drawn, and can leave the backdrop out. */
 function hooks() {
