@@ -1630,27 +1630,27 @@ await step('Open all opens every sealed pack on the tray at once, lists them pac
   await page.click('.pk-all');
   await phase('all');
   const saved = await packsSaved();
-  expect(saved.owned.length === 26 && saved.supporter === false, `saved ${JSON.stringify(saved)}`);
+  expect(saved.owned.length === 27 && saved.supporter === false, `saved ${JSON.stringify(saved)}`);
   // One row per pack opened now, every finish in it, the showpiece in the middle with a star.
   const rows = await page.$$eval('.pk-row', (els) => els.map((r) => [r.dataset.pack, [...r.querySelectorAll('.pk-swatch b')].map((b) => b.textContent), r.querySelector('.pk-swatch.is-showpiece b')?.textContent, r.querySelector('.pk-row-tag small').textContent, [...r.querySelectorAll('.pk-swatch.is-had b')].map((b) => b.textContent).join()]));
   expect(rows.map((r) => r[0]).join() === 'metal,jewel,light,nature,studio', `rows ${rows.map((r) => r[0])}`);
-  expect(rows.map((r) => r[1].length).join() === '5,4,5,6,6', `cards per row ${rows.map((r) => r[1].length)}`);
+  expect(rows.map((r) => r[1].length).join() === '5,4,5,6,7', `cards per row ${rows.map((r) => r[1].length)}`);
   expect(rows.map((r) => r[2]).join() === 'Cosmo Holo,Kintsugi,Shallows,Magma,Shadowbox', `showpieces ${rows.map((r) => r[2])}`);
   expect(rows[2][1][2] === 'Shallows', `the showpiece is not in the middle: ${rows[2][1]}`);
   // Crystal and the old Metal finishes were owned already: in their places, marked, and not counted.
   expect(rows[0][3] === '+1 new' && rows[0][4].split(',').sort().join() === 'Cosmo Holo,Gold,Platinum,Relief', `Metal row: ${rows[0]}`);
   expect(rows[1][3] === '+3 new' && rows[1][4] === 'Crystal' && rows.slice(2).every((r) => !r[4]), `Jewel row: ${rows[1]}`);
-  expect(/^21 new finishes from 5 packs/.test(await page.textContent('.pk-list-title b')), `title: ${await page.textContent('.pk-list-title b')}`);
+  expect(/^22 new finishes from 5 packs/.test(await page.textContent('.pk-list-title b')), `title: ${await page.textContent('.pk-list-title b')}`);
   // The list draws no finish (nothing compiles for it).
   expect((await page.locator('.pk-list canvas').count()) === 0, 'the list draws cards with WebGL');
   await page.click('.pk-list-deck');
   await overlayGone();
   await page.waitForSelector('.dv.is-in', { timeout: 15000 });
-  expect((await page.locator('.db-grid .db-card').count()) === 33, `the deck builder shows ${await page.locator('.db-grid .db-card').count()} finishes, not 33`);
+  expect((await page.locator('.db-grid .db-card').count()) === 34, `the deck builder shows ${await page.locator('.db-grid .db-card').count()} finishes, not 34`);
   expect((await state()).hand.join() === handBefore, 'Open all changed the hand');
   await page.click('.db-done');
   await page.waitForSelector('.dv', { state: 'detached', timeout: 5000 });
-  const deck30 = String(33 - (await state()).hand.length);
+  const deck30 = String(34 - (await state()).hand.length);
   expect((await page.textContent('#deckBtn .deck-count')) === deck30, `the deck holds ${await page.textContent('#deckBtn .deck-count')}, not ${deck30}`);
   // Nothing sealed: no Open all, and each pack can still be watched.
   await page.click('#packsBtn');
@@ -1662,7 +1662,7 @@ await step('Open all opens every sealed pack on the tray at once, lists them pac
   await phase('pack');
   await page.click('.pk-skip');
   await phase('haul');
-  expect((await page.locator('.pk-name').count()) === 6, 'the replay does not show the six Studio finishes');
+  expect((await page.locator('.pk-name').count()) === 7, 'the replay does not show the seven Studio finishes');
   await page.keyboard.press('Escape');
   await overlayGone();
   // A support link puts the Supporter pack on the tray; Open all then opens it alone.
@@ -1681,13 +1681,13 @@ await step('Open all opens every sealed pack on the tray at once, lists them pac
   await page.click('.pk-list-close');
   await overlayGone();
   const all = await packsSaved();
-  expect(all.owned.length === 29 && all.supporter === true, `saved ${JSON.stringify(all)}`);
-  const deck33 = String(36 - (await state()).hand.length);
+  expect(all.owned.length === 30 && all.supporter === true, `saved ${JSON.stringify(all)}`);
+  const deck33 = String(37 - (await state()).hand.length);
   expect((await page.textContent('#deckBtn .deck-count')) === deck33, `the deck holds ${await page.textContent('#deckBtn .deck-count')}, not ${deck33}`);
   // Kept across a reload.
   await page.reload();
   await page.waitForTimeout(1500);
-  expect((await packsSaved()).owned.length === 26 && (await page.getAttribute('#packsBtn', 'data-sealed')) === '0', 'the packs opened with Open all were not kept');
+  expect((await packsSaved()).owned.length === 27 && (await page.getAttribute('#packsBtn', 'data-sealed')) === '0', 'the packs opened with Open all were not kept');
 });
 
 await step('Confetti and Fireworks keep the message and the name, and their loops close', async () => {
