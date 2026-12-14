@@ -19,6 +19,7 @@ export type EditionId =
   | 'sakura'
   | 'relief'
   | 'warmth'
+  | 'vintage'
   | 'shadowbox'
   | 'shallows'
   | 'platinum'
@@ -83,6 +84,8 @@ export const EDITIONS: Edition[] = [
   { id: 'sakura', shader: 14, color: '#ffa8c8', swirl: ['#1e0f1a', '#b8497a', '#ffd0e0'], value: 4 },
   { id: 'relief', shader: 15, color: '#e3bf72', swirl: ['#07090d', '#1c2633', '#4d6274'], value: 7, dither: true },
   { id: 'warmth', shader: 20, color: '#ff8a5c', swirl: ['#081226', '#1d3f78', '#d9775c'], value: 6, touch: 'warmth' },
+  // Shader in src/gl/vintage.ts.
+  { id: 'vintage', shader: 150, color: '#e8c98a', swirl: ['#171208', '#8a6a3a', '#e8d5a8'], value: 6, dither: true },
   { id: 'shadowbox', shader: 16, color: '#f0d9a8', swirl: ['#0d0b10', '#3b2a3f', '#c99a62'], value: 6, depth: true },
   { id: 'shallows', shader: 17, color: '#7fe3f0', swirl: ['#03141c', '#0e6a80', '#bff4f0'], value: 6 },
   { id: 'platinum', shader: 24, color: '#dfe6ee', swirl: ['#0a0d12', '#2b3440', '#aeb9c6'], value: 7, dither: true },

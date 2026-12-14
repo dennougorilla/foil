@@ -1,4 +1,4 @@
-// Studio pack: Halftone, Warmth, Stained Glass, Flip Lenticular, 3D Lenticular and Shadowbox (the showpiece). See docs/packs.md.
+// Studio pack: Halftone, Warmth, Vintage, Stained Glass, Flip Lenticular, 3D Lenticular and Shadowbox (the showpiece). See docs/packs.md.
 // Shadowbox's sheets are textures of the card renderer itself (the depth code sets them).
 import { TOUCH_GLSL } from '../../touch/glsl';
 import { HeatLayer } from '../../touch/layer';
@@ -6,6 +6,7 @@ import { SHADOWBOX_GLSL } from '../shadowboxShader';
 import { LENTICULAR3D_GLSL } from '../lenticular3d';
 import { STAINED_GLASS_GLSL } from '../stainedGlass';
 import { LENTICULAR_FLIP_GLSL } from '../lenticularFlip';
+import { VINTAGE_GLSL } from '../vintage';
 import type { FinishModule } from './types';
 
 const finishes: FinishModule = {
@@ -36,6 +37,7 @@ vec3 halftone(vec3 c, vec2 uv, vec2 t, float L) {
   return col;
 }
 ${TOUCH_GLSL}
+${VINTAGE_GLSL}
 ${SHADOWBOX_GLSL}
 ${LENTICULAR3D_GLSL}
 ${STAINED_GLASS_GLSL}
@@ -44,6 +46,7 @@ ${LENTICULAR_FLIP_GLSL}
   dispatch: /* glsl */ `
   else if (e == 12) col = halftone(c, uv, uTilt, L);
   else if (e == 20) col = warmth(c, uv, uTilt, L, m.r);
+  else if (e == 150) col = vintage(c, uv, uTilt, L, lod, m);
   else if (e == 74) col = lenticular3d(c, uv, uTilt, lod);
   else if (e == 16) col = shadowbox(c, uv, uTilt, lod);
   else if (e == 26) col = stainedGlass(c, uv, uTilt, L, m.r);
