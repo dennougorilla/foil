@@ -40,7 +40,7 @@ test("a pack module's layers bind their textures to units of their own, clear of
 
 test("the new finishes' own uniforms are declared nowhere else", () => {
   const all = walk(SRC).filter((f) => f.endsWith('.ts'));
-  for (const file of ['chameleon.ts', 'rain.ts', 'marble.ts'].map((n) => join(SRC, 'gl', n))) {
+  for (const file of ['chameleon.ts', 'rain.ts', 'marble.ts', 'voltage.ts'].map((n) => join(SRC, 'gl', n))) {
     for (const u of uniforms(readFileSync(file, 'utf8'))) {
       const where = all.filter((g) => g !== file && uniforms(readFileSync(g, 'utf8')).includes(u));
       assert.deepEqual(where, [], `${u} (${file}) is declared elsewhere too`);
