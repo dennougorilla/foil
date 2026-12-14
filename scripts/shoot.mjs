@@ -29,7 +29,7 @@ const shots = [
 // The seven starters, then every pack in its reveal order.
 const editions = [
   ...['base', 'foil', 'holo', 'poly', 'negative', 'prism', 'glitch'],
-  ...['platinum', 'gold', 'relief', 'chameleon', 'cosmoholo'],
+  ...['platinum', 'gold', 'relief', 'shatter', 'chameleon', 'cosmoholo'],
   ...['crystal', 'opal', 'raden', 'kintsugi'],
   ...['galaxy', 'aurora', 'glow', 'blacklight', 'shallows'],
   ...['sakura', 'frost', 'stardust', 'rain', 'marble', 'magma'],
@@ -49,10 +49,10 @@ for (const s of shots) {
   page.on('console', (m) => m.type() === 'error' && errors.push(`${s.name}: ${m.text()}`));
   page.on('pageerror', (e) => errors.push(`${s.name}: ${e.message}`));
   // Every pack opened, so each finish can be swapped in from the deck.
-  await page.addInitScript(() => {
+  await page.addInitScript((owned) => {
     localStorage.clear();
-    localStorage.setItem('foil:packs', JSON.stringify({ opened: ['metal', 'light', 'nature', 'studio', 'supporter'], supporter: true }));
-  });
+    localStorage.setItem('foil:packs', JSON.stringify({ owned, supporter: true }));
+  }, editions.slice(7));
   // Pinned at full quality so a slow headless GPU never lowers what the shots show.
   await page.goto(`${URL}?lang=${s.lang}&quality=0`);
   await page.waitForTimeout(2600);
