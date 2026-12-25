@@ -14,6 +14,7 @@ import { exportLoop, MOTION_GROUPS, MOTION_ORDER, RANGES, TUNE_DEFAULTS, type Id
 import { svg } from './icons';
 import './motionIcons';
 import { format } from './format';
+import { cardFitScale } from './trayFit';
 
 /** The settings the tray's sliders tune. */
 const KNOBS = ['speed', 'idleAmp'] as const;
@@ -145,16 +146,25 @@ export function mountTray(store: Store, root: HTMLElement, btn: HTMLButtonElemen
 
   /**
    * On phones the sheet covers the foot of the stage: the share of its size the card keeps so that all
-   * of it shows above the sheet (stage-phone.css shrinks it toward its top by this much).
+   * of it shows above the sheet, with extra clearance for animated peak expansion (stage-phone.css
+   * shrinks it toward its top by this much).
    */
   const fitCard = () => {
     const slot = document.getElementById('cardSlot');
     if (!slot?.offsetHeight) return;
     // Measured untransformed: the sheet's opening animation scales it, and the card may be shrunk already.
     const sheetTop = innerHeight - parseFloat(getComputedStyle(tray).bottom) - tray.offsetHeight;
-    const k = (sheetTop - 10 - slot.getBoundingClientRect().top) / slot.offsetHeight;
-    document.documentElement.style.setProperty('--qm-card', String(Math.min(1, Math.max(0.5, k))));
+    const k = cardFitScale(slot.getBoundingClientRect().top, slot.offsetHeight, sheetTop);
+    document.documentElement.style.setProperty('--qm-card', String(k));
   };
+
+  const uprightPhone = () => matchMedia('(max-width: 599px) and (orientation: portrait)').matches;
+  const trayResize =
+    typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(() => {
+          if (!tray.hidden) fit();
+        });
 
   const open = (on: boolean, focus = true) => {
     if (tray.hidden === !on) return;
@@ -163,12 +173,24 @@ export function mountTray(store: Store, root: HTMLElement, btn: HTMLButtonElemen
     root.classList.toggle('is-open', on);
     // What the tray would half cover steps back while it is open.
     document.documentElement.classList.toggle('qm-open', on);
-    if (on) fit();
     if (on) {
       sfx.tick();
       describe(now());
-      options.find((b) => b.dataset.value === now())?.focus();
-    } else if (focus) btn.focus();
+      // On upright phones, ensure the card slot is in view before measuring so slot top is never negative.
+      if (uprightPhone()) {
+        const slot = document.getElementById('cardSlot');
+        if (slot && slot.getBoundingClientRect().top < 0) {
+          scrollTo(0, 0);
+          if (slot.getBoundingClientRect().top < 0) slot.scrollIntoView({ block: 'start' });
+        }
+      }
+      fit();
+      trayResize?.observe(tray);
+      options.find((b) => b.dataset.value === now())?.focus({ preventScroll: true });
+    } else {
+      trayResize?.disconnect();
+      if (focus) btn.focus();
+    }
   };
 
   function pick(v: IdleMode) {
