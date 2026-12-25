@@ -130,7 +130,7 @@ export function mountTray(store: Store, root: HTMLElement, btn: HTMLButtonElemen
    */
   const fit = () => {
     tray.style.translate = '';
-    if (matchMedia('(max-width: 900px)').matches) return;
+    if (matchMedia('(max-width: 900px)').matches) return fitCard();
     const r = tray.getBoundingClientRect();
     const panel = document.querySelector('.panel')?.getBoundingClientRect();
     const card = document.getElementById('cardSlot')?.getBoundingClientRect();
@@ -141,6 +141,19 @@ export function mountTray(store: Store, root: HTMLElement, btn: HTMLButtonElemen
     // The notch keeps pointing at the button.
     const b = btn.getBoundingClientRect();
     tray.style.setProperty('--notch', `${Math.round(r.right + dx - (b.left + b.width / 2) - 8)}px`);
+  };
+
+  /**
+   * On phones the sheet covers the foot of the stage: the share of its size the card keeps so that all
+   * of it shows above the sheet (stage-phone.css shrinks it toward its top by this much).
+   */
+  const fitCard = () => {
+    const slot = document.getElementById('cardSlot');
+    if (!slot?.offsetHeight) return;
+    // Measured untransformed: the sheet's opening animation scales it, and the card may be shrunk already.
+    const sheetTop = innerHeight - parseFloat(getComputedStyle(tray).bottom) - tray.offsetHeight;
+    const k = (sheetTop - 10 - slot.getBoundingClientRect().top) / slot.offsetHeight;
+    document.documentElement.style.setProperty('--qm-card', String(Math.min(1, Math.max(0.5, k))));
   };
 
   const open = (on: boolean, focus = true) => {
